@@ -67,16 +67,12 @@ export async function buildApp(cfg: Config, db: DB, opts: { logger?: boolean } =
   if (webRoot) {
     await app.register(fastifyStatic, {
       root: webRoot, wildcard: false, index: false, dotfiles: 'deny', serveDotFiles: false,
-      setHeaders: (res: { setHeader(k: string, v: string): void }, p: string) => {
-        res.setHeader('Cache-Control', p.includes(`${path.sep}assets${path.sep}`) ? 'private, max-age=31536000, immutable' : 'private, no-cache')
+      setHeaders: (reply: { header(k: string, v: string): unknown }, p: string) => {
+        reply.header('Cache-Control', p.includes(`${path.sep}assets${path.sep}`) ? 'private, max-age=31536000, immutable' : 'private, no-cache')
       },
     } as never)
     const indexHtml = fs.readFileSync(path.join(webRoot, 'index.html'))
-    app.get('/assets/*', async (req, reply) => reply.sendFile((req.params as { '*': string })['*'], path.join(webRoot, 'assets')))
-    for (const f of fs.readdirSync(webRoot)) {
-      if (f === 'index.html' || f === 'assets' || f.startsWith('.')) continue
-      app.get(`/${f}`, async (_req, reply) => reply.sendFile(f))
-    }
+    // wildcard:false registers one route per built file at startup; nothing else is reachable.
     app.setNotFoundHandler(async (req, reply) => {
       if (req.method === 'GET' && !req.url.startsWith('/api/')) {
         reply.header('Cache-Control', 'private, no-cache')
