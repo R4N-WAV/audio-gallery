@@ -33,6 +33,9 @@ for (const [w, h] of [[320, 640], [393, 852], [430, 932], [1440, 900]] as const)
     await page.goto('/')
     await waitReady(page, 'Tram demo (v2)')
     await expect(page.locator('html')).toHaveAttribute('data-optics', 'on')
+    // The optics canvas must match the real viewport (never 100vh, which is wrong on iOS Safari).
+    const cv = await page.evaluate(() => { const r = document.querySelector('.optics-layer')!.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, innerWidth, innerHeight] })
+    expect(cv.slice(0, 4)).toEqual([0, 0, cv[4], cv[5]])
     await shot(page, `list-${w}`)
     await page.getByRole('button', { name: 'Play Tram demo (v2)', exact: true }).click()
     await expect.poll(async () => (await audioState(page))?.paused).toBe(false)
@@ -68,6 +71,9 @@ for (const [w, h] of [[320, 640], [393, 852], [430, 932], [1440, 900]] as const)
       await shot(page, `edit-${w}`)
       await page.keyboard.press('Escape')
       await page.getByRole('button', { name: 'Filters' }).click()
+      // Paired fields stay inside the sheet.
+      const sheet = await page.getByRole('dialog', { name: 'Filters' }).boundingBox()
+      for (const f of await page.locator('.pair input').all()) { const bb = (await f.boundingBox())!; expect(bb.x + bb.width).toBeLessThanOrEqual(sheet!.x + sheet!.width) }
       await shot(page, `filters-${w}`)
     }
     await ctx.close()

@@ -51,20 +51,21 @@ void main(){
   float e = 0.75 / dpr;
   vec2 n = normalize(vec2(sdf(p + vec2(e,0.0), hs) - sdf(p - vec2(e,0.0), hs), sdf(p + vec2(0.0,e), hs) - sdf(p - vec2(0.0,e), hs)) + 1e-6);
   float coverage = clamp(0.5 + d * dpr, 0.0, 1.0);
-  if (coverage <= 0.0) discard;
+  if (coverage <= 0.0 || d > w + 1.0) discard;
   float u = clamp(d / max(w, 0.001), 0.0, 1.0);
   float bend = (1.0-u)*(1.0-u);
+  // Refraction: the rim bends the backing; only the light it gathers is added.
   vec2 q = clamp(px - n * D * bend, vec2(0.0), vp);
-  vec3 backing = field(q);
+  vec3 lensGain = max(field(q) - field(px), 0.0) * 5.0 * bend;
   vec2 lightDir = normalize(vec2(-0.72, -1.0));
   float facing = dot(n, lightDir);
   float glint = pow(max(facing,0.0), 7.0) + 0.38 * pow(max(-facing,0.0), 10.0);
-  float rim = 1.0 - smoothstep(0.0, 0.85, max(d,0.0));
-  vec3 lens = backing * 0.90 + vec3(0.018 + 0.14*rim*glint*glintAmt);
-  // Only the rim band is painted; the calm centre stays transparent.
-  float band = 1.0 - smoothstep(w * 0.55, w, d);
-  float a = coverage * band;
-  gl_FragColor = vec4(lens * a, a);
+  float edge = 1.0 - smoothstep(0.0, 1.1, max(d,0.0));
+  float caustic = bend * (0.35 + 0.65 * abs(facing));
+  float light = edge * (0.05 + 0.80 * glint * glintAmt) + caustic * 0.05 + bend * 0.10 * glint * glintAmt;
+  vec3 col = (vec3(light) + lensGain) * coverage;
+  // Additive only (alpha 0 with premultiplied ONE, ONE_MINUS_SRC_ALPHA): glass gathers light, it never darkens.
+  gl_FragColor = vec4(col, 0.0);
 }`
 
 function compile(g: WebGLRenderingContext, type: number, src: string) {
@@ -122,6 +123,8 @@ function init(): boolean {
   document.documentElement.dataset.optics = 'on'
   window.addEventListener('resize', () => { if (fieldTex) uploadField(); schedule() })
   window.addEventListener('scroll', schedule, { passive: true })
+  window.visualViewport?.addEventListener('resize', () => { uploadField(); schedule() })
+  window.visualViewport?.addEventListener('scroll', schedule)
   uploadField()
   return true
 }
@@ -144,6 +147,9 @@ function render() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const W = innerWidth, H = innerHeight
   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr) }
+  // Never 100vh/100vw: on iOS Safari 100vh is the collapsed-toolbar height and would stretch the drawing.
+  if (canvas.style.width !== `${W}px`) canvas.style.width = `${W}px`
+  if (canvas.style.height !== `${H}px`) canvas.style.height = `${H}px`
   gl.viewport(0, 0, canvas.width, canvas.height)
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT)
   gl.useProgram(prog)
