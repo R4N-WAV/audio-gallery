@@ -14,7 +14,7 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   const errors: string[] = []
   d.on('pageerror', (e) => errors.push(String(e)))
   await d.goto('/')
-  await expect(d.getByRole('heading', { name: 'Connect your storage' })).toBeVisible()
+  await expect(d.getByRole('heading', { name: 'Set up storage' })).toBeVisible()
   await expect(d.getByRole('button', { name: 'Add audio' })).toHaveCount(0)
   // A wrong key is explained, not silently accepted.
   await d.getByLabel('S3 endpoint').fill('http://127.0.0.1:4431')
@@ -25,7 +25,20 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   await expect(d.getByRole('alert')).toContainText('application key is not accepted')
   await d.getByLabel('applicationKey').fill('SECRETtestsecretTESTsecret0001')
   await d.getByRole('button', { name: 'Connect' }).click()
+  // Choose the gallery password other devices will use.
+  await expect(d.getByRole('heading', { name: 'Choose a password' })).toBeVisible()
+  await d.getByLabel('Gallery password').fill('short')
+  await d.getByLabel('Type it again').fill('short')
+  await d.getByRole('button', { name: 'Save password' }).click()
+  await expect(d.getByRole('alert')).toContainText('at least 12')
+  await d.getByLabel('Gallery password').fill('keep the second harmony')
+  await d.getByLabel('Type it again').fill('keep the second harmony')
+  await d.getByRole('button', { name: 'Save password' }).click()
+  await d.getByRole('button', { name: 'Open my gallery' }).click()
   await expect(d.getByRole('heading', { name: 'Drop your first WAV here' })).toBeVisible()
+  const vault = await (await d.request.get('/vault.json')).text()
+  expect(vault).not.toContain('SECRETtestsecret')
+  expect(vault).not.toContain('test-audio-gallery')
 
   await d.locator('input[type=file][multiple]').setInputFiles([
     payload('long-60s-48k-stereo.wav', 'Bus demo (v3).wav'), payload('f32-over-unity-cue.wav', 'நிலா — Ærlig.wav'), payload('float-nan.wav', 'Broken.wav'),
@@ -33,24 +46,23 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   const tray = d.getByRole('region', { name: 'Uploads' })
   await expect(tray.getByText(/Not added\. The file contains invalid/)).toBeVisible({ timeout: 30_000 })
   await expect(tray.getByText(/Safe to close this page/)).toBeVisible({ timeout: 60_000 })
-  // Original bytes in the bucket are identical to the export (checked through the signed download link).
-  const link = await d.evaluate(() => {
-    const c = JSON.parse(localStorage.getItem('ag.storage.v1')!)
-    return `${location.origin}/#connect=${encodeURIComponent(btoa(JSON.stringify([c.endpoint, c.bucket, c.keyId, c.appKey, c.scheme ?? 'https'])))}`
-  })
-  // Devices sheet shows a QR code for the phone.
   await d.getByRole('button', { name: 'Filters' }).click()
   await d.getByRole('button', { name: /Devices/ }).click()
-  await d.getByRole('button', { name: 'Show code' }).click()
-  await expect(d.getByRole('img', { name: /QR code/ })).toBeVisible()
+  await expect(d.getByText(/sign in with your gallery password/)).toBeVisible()
+  expect(await d.locator('img').count()).toBe(0) // no QR codes
   await desk.close() // the desktop goes away
 
   const phone = await browser.newContext({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
   const p = await phone.newPage()
   p.on('pageerror', (e) => errors.push(String(e)))
-  await p.goto(link)
-  await expect(p.getByText('This device is now connected to your gallery.')).toBeVisible()
-  expect(p.url()).not.toContain('connect=')
+  await p.goto('/')
+  await expect(p.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await p.getByLabel('Gallery password').fill('keep the second harmonY')
+  await p.getByRole('button', { name: 'Sign in' }).tap()
+  await expect(p.getByRole('alert')).toContainText('isn’t right')
+  await p.getByLabel('Gallery password').fill('keep the second harmony')
+  await p.getByRole('button', { name: 'Sign in' }).tap()
+  await expect(p.getByText('Signed in. This device now shows your gallery.')).toBeVisible()
   await expect(p.getByRole('button', { name: 'Play Bus demo (v3)', exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(p.getByRole('button', { name: 'Play நிலா — Ærlig', exact: true })).toBeVisible()
   await expect(p.getByRole('button', { name: /Broken/ })).toHaveCount(0)
@@ -86,7 +98,9 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   // A third, fresh session sees the rename and the comment (state lives only in the bucket).
   const third = await browser.newContext()
   const q = await third.newPage()
-  await q.goto(link)
+  await q.goto('/')
+  await q.getByLabel('Gallery password').fill('keep the second harmony')
+  await q.getByRole('button', { name: 'Sign in' }).click()
   await expect(q.getByRole('button', { name: 'Play Bus demo (final)', exact: true })).toBeVisible({ timeout: 30_000 })
   await q.getByRole('button', { name: 'More options for Bus demo (final)' }).click()
   await expect(q.getByRole('button', { name: /^Comments/ })).toContainText('1')

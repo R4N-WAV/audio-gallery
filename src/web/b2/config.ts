@@ -32,21 +32,3 @@ export function loadConfig(): StorageConfig | null {
 }
 export function saveConfig(c: StorageConfig) { localStorage.setItem(KEY, JSON.stringify(c)) }
 export function clearConfig() { localStorage.removeItem(KEY) }
-
-/** Connection link for another device. The secret travels in the URL fragment, which browsers never send to servers. */
-export function connectLink(c: StorageConfig): string {
-  const payload = btoa(JSON.stringify([c.endpoint, c.bucket, c.keyId, c.appKey, c.scheme ?? 'https']))
-  return `${location.origin}${location.pathname}#connect=${encodeURIComponent(payload)}`
-}
-
-/** Reads and removes a #connect= fragment. */
-export function consumeConnectFragment(): StorageConfig | null {
-  const m = /#connect=([^&]+)/.exec(location.hash)
-  if (!m) return null
-  history.replaceState(null, '', location.pathname + location.search)
-  try {
-    const [endpoint, bucket, keyId, appKey, scheme] = JSON.parse(atob(decodeURIComponent(m[1]!))) as string[]
-    const c: StorageConfig = { endpoint: endpoint!, bucket: bucket!, keyId: keyId!, appKey: appKey!, scheme: scheme === 'http' ? 'http' : 'https' }
-    return validateConfig(c) ? null : c
-  } catch { return null }
-}

@@ -4,7 +4,6 @@ import { App } from './App'
 import { refresh, startPolling } from './store'
 import { setBackend } from './backend'
 import { B2Backend } from './b2/backend'
-import { consumeConnectFragment, saveConfig } from './b2/config'
 import { prepareListening, resumePendingListening } from './b2/upload'
 import { hasUnsaved, isBusy, restorePersisted } from './upload/controller'
 import { opaquePreferred } from './optics'
@@ -14,8 +13,6 @@ document.documentElement.dataset.surface = opaquePreferred() ? 'opaque' : 'glass
 window.addEventListener('beforeunload', (e) => { if (hasUnsaved()) { e.preventDefault(); e.returnValue = '' } })
 // Serverless build (GitHub Pages): the library lives in the owner's own B2 bucket.
 if (import.meta.env.VITE_STORAGE === 'b2') {
-  const linked = consumeConnectFragment()
-  if (linked) { saveConfig(linked); sessionStorage.setItem('ag.justConnected', '1') }
   const b2 = new B2Backend()
   b2.retryHandler = async (revId) => {
     const r = await prepareListening(b2, revId, null)

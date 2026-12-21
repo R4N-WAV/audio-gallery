@@ -47,7 +47,7 @@ export function App() {
   const [dragDepth, setDragDepth] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [status, setStatus] = useState('')
-  const [connectedNote] = useState(() => { const v = sessionStorage.getItem('ag.justConnected'); sessionStorage.removeItem('ag.justConnected'); return v === '1' })
+  const [connectedNote, setConnectedNote] = useState(false)
   const invoker = useRef<HTMLElement | null>(null)
   const pickerRef = useRef<HTMLInputElement>(null)
   const addRef = useRef<HTMLButtonElement>(null)
@@ -168,9 +168,9 @@ export function App() {
         {g.load !== 'connect' && <TransferTray onChooseFiles={() => pickerRef.current?.click()} />}
 
         <main className="list-area">
-          {connectedNote && g.load !== 'connect' && <p className="notice" role="status">This device is now connected to your gallery.</p>}
+          {connectedNote && g.load !== 'connect' && <p className="notice" role="status">Signed in. This device now shows your gallery.</p>}
           {g.load === 'connect' && (
-            <ConnectScreen onConnected={(c) => { (backend() as B2Backend).connect(c); resetEtag(); retryNow() }} />
+            <ConnectScreen onConnected={(c) => { (backend() as B2Backend).connect(c); setConnectedNote(true); resetEtag(); retryNow() }} />
           )}
           {g.load === 'loading' && <p className="placeholder" role="status">Loading your recordings…</p>}
           {g.load === 'error' && (

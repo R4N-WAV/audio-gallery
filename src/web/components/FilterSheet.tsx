@@ -81,7 +81,7 @@ export function FilterSheet({ filters: f, onChange, onClose, resultCount, format
           <legend>Display</legend>
           <label className="switch"><input type="checkbox" checked={opaque} onChange={(e) => { setOpaque(e.target.checked); setOpticsPreference(e.target.checked) }} />Opaque controls (no glass effect)</label>
           <label className="switch"><input type="checkbox" checked={genericLockScreen} onChange={(e) => setGenericLockScreen(e.target.checked)} />Hide song titles on the lock screen</label>
-          {onDevices && <button type="button" className="btn ghost" onClick={onDevices}>Devices: connect your phone</button>}
+          {onDevices && <button type="button" className="btn ghost" onClick={onDevices}>Devices and sign-in</button>}
         </fieldset>
       </div>
       <footer className="sheet-foot">
