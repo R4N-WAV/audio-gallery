@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.data/
+.e2e-data/
+test-results/
+playwright-report/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env
+tests/fixtures/generated/
+# Never commit the user's music
+*.wav
+*.m4a
+*.flac
+*.mp3
