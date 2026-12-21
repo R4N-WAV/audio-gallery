@@ -73,7 +73,13 @@ export function prepOf(phase: Phase): PrepFilter {
   return 'processing'
 }
 
-export function trackSearchKey(t: TrackSummary): string { return searchKey(`${t.title}\n${t.sourceName}`) }
+const keyCache = new WeakMap<TrackSummary, string>()
+/** Summaries are immutable per gallery response, so their normalized keys are cached by identity. */
+export function trackSearchKey(t: TrackSummary): string {
+  let k = keyCache.get(t)
+  if (k === undefined) { k = searchKey(`${t.title}\n${t.sourceName}`); keyCache.set(t, k) }
+  return k
+}
 
 /** OR within a category, AND between categories. */
 export function applyQuery(tracks: TrackSummary[], query: string, f: Filters, sort: SortKey, zone: string): TrackSummary[] {

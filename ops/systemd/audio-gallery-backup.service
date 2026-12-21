@@ -1,0 +1,8 @@
+[Unit]
+Description=Audio Gallery nightly backup
+[Service]
+Type=oneshot
+User=audiogallery
+WorkingDirectory=/opt/audio-gallery
+# Replace the destination with an encrypted mount on a separate failure domain.
+ExecStart=/usr/bin/node ops/backup.mjs /srv/audio-gallery /mnt/gallery-backup

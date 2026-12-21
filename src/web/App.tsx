@@ -50,7 +50,7 @@ export function App() {
   useEffect(() => setAnnouncer(setStatus), [])
 
   const zone = g.data?.libraryZone ?? 'Europe/Oslo'
-  const all = g.data?.tracks ?? []
+  const all = useMemo(() => g.data?.tracks ?? [], [g.data])
 
   // Newly inserted rows wait behind a pill while you are scrolled away from the top.
   const [known, setKnown] = useState<Set<string> | null>(null)

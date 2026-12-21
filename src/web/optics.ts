@@ -34,10 +34,10 @@ float sdSquircle(vec2 p, float a, float pe){
   vec2 g = vec2(pe*pow(max(u.x,1e-4),pe-1.0), pe*pow(max(u.y,1e-4),pe-1.0)) / a;
   return F / max(length(g), 1e-3);
 }
-float sdf(vec2 p, vec2 half){
-  if (shape == 2) return sdSquircle(p, half.x, pexp);
-  if (shape == 1) return length(p) - half.x;
-  return sdRound(p, half, radius);
+float sdf(vec2 p, vec2 hs){
+  if (shape == 2) return sdSquircle(p, hs.x, pexp);
+  if (shape == 1) return length(p) - hs.x;
+  return sdRound(p, hs, radius);
 }
 vec3 field(vec2 q){
   vec3 base = texture2D(scene, q / vp).rgb;
@@ -46,10 +46,10 @@ vec3 field(vec2 q){
   return base;
 }
 void main(){
-  vec2 c = box.xy + box.zw * 0.5; vec2 half = box.zw * 0.5; vec2 p = px - c;
-  float s = sdf(p, half); float d = -s;
+  vec2 c = box.xy + box.zw * 0.5; vec2 hs = box.zw * 0.5; vec2 p = px - c;
+  float s = sdf(p, hs); float d = -s;
   float e = 0.75 / dpr;
-  vec2 n = normalize(vec2(sdf(p + vec2(e,0.0), half) - sdf(p - vec2(e,0.0), half), sdf(p + vec2(0.0,e), half) - sdf(p - vec2(0.0,e), half)) + 1e-6);
+  vec2 n = normalize(vec2(sdf(p + vec2(e,0.0), hs) - sdf(p - vec2(e,0.0), hs), sdf(p + vec2(0.0,e), hs) - sdf(p - vec2(0.0,e), hs)) + 1e-6);
   float coverage = clamp(0.5 + d * dpr, 0.0, 1.0);
   if (coverage <= 0.0) discard;
   float u = clamp(d / max(w, 0.001), 0.0, 1.0);
@@ -120,7 +120,7 @@ function init(): boolean {
   const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0)
   fieldTex = gl.createTexture()
   document.documentElement.dataset.optics = 'on'
-  window.addEventListener('resize', () => { fieldTex && uploadField(); schedule() })
+  window.addEventListener('resize', () => { if (fieldTex) uploadField(); schedule() })
   window.addEventListener('scroll', schedule, { passive: true })
   uploadField()
   return true

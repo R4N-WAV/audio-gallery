@@ -95,8 +95,9 @@ button { cursor: pointer; }
   padding: 12px 0 12px 10px; border: 0; background: transparent; text-align: left; border-radius: 12px;
 }
 .row-main .press-visual { display: contents; }
-.row-main:hover, .row.is-current .row-main { background: var(--row-lift); }
-.row.is-current .row-main { background: rgb(255 255 255 / .065); }
+.row:hover { background: var(--row-lift); }
+.row.is-current { background: rgb(255 255 255 / .065); }
+.row.is-current::after, .row:has(+ .row.is-current)::after { display: none; }
 .row-main[aria-disabled="true"] { cursor: default; }
 .row-glyph { position: relative; display: grid; place-items: center; width: 32px; color: #cfcfcf; }
 .row.is-pending .row-glyph { color: var(--quiet); }
@@ -110,7 +111,7 @@ button { cursor: pointer; }
 .row-duration { color: var(--detail); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; padding-right: 2px; }
 @media (max-width: 359px) { .row-duration { display: none; } .row-main { grid-template-columns: 32px minmax(0, 1fr); } }
 .row-more { width: 44px; height: 44px; border: 0; background: transparent; border-radius: 22px; display: grid; place-items: center; color: var(--detail); }
-.row-more:hover { color: var(--ink); background: var(--row-lift); }
+.row-more:hover { color: var(--ink); }
 .more { display: flex; justify-content: center; padding: 18px 0; }
 @media (prefers-contrast: more) { .row-meta, .row-duration { color: #c8c8c8; } }
 
@@ -268,7 +269,12 @@ dialog.comments .sheet-body { height: min(92dvh, 900px); }
 
 /* Calibration (development only) */
 .calibrate { min-height: 100dvh; padding: 24px; display: grid; grid-template-columns: 280px 1fr; gap: 24px; }
-.calibrate.with-grid { background-color: var(--canvas); }
+.calibrate.with-grid {
+  background-color: var(--canvas);
+  background-image: linear-gradient(to right, rgb(140 140 140 / .5) 1px, transparent 1px), linear-gradient(to bottom, rgb(140 140 140 / .5) 1px, transparent 1px);
+  background-size: 24px 24px; background-attachment: fixed;
+}
+.cal-panel label:has(input[type="checkbox"]) { flex-direction: row; align-items: center; gap: 8px; }
 .cal-panel { display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
 .cal-panel h1 { font-size: 18px; font-weight: 500; }
 .cal-panel label { display: flex; flex-direction: column; gap: 4px; }

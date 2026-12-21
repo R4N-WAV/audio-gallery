@@ -134,9 +134,12 @@ export function EditSheet({ t, zone, onClose }: Props) {
         </label>
         <div className="pair">
           <label className="field">Date<input type="date" value={form.date} required onChange={(e) => { setForm({ ...form, date: e.target.value }); setOffsetChoice(null) }} /></label>
-          <label className="field">Time<input type="time" value={form.time} required step={60} onChange={(e) => { setForm({ ...form, time: e.target.value }); setOffsetChoice(null) }} /></label>
+          <label className="field">Time (24-hour)<input type="text" inputMode="numeric" autoComplete="off" pattern="([01]?[0-9]|2[0-3]):[0-5][0-9]" placeholder="22:14"
+            value={form.time} required maxLength={5}
+            onChange={(e) => { setForm({ ...form, time: e.target.value }); setOffsetChoice(null) }}
+            onBlur={(e) => { const m = /^(\d{1,2})[:.]?(\d{2})$/.exec(e.target.value.trim()); if (m && Number(m[1]) < 24) setForm((f) => ({ ...f, time: `${m[1]!.padStart(2, '0')}:${m[2]}` })) }} /></label>
         </div>
-        <p className="hint">Time in {zone.replace('_', ' ')}, 24-hour. The date sets the order of the list.</p>
+        <p className="hint">Time in {zone.replace('_', ' ')}. The date sets the order of the list.</p>
         {timeTouched && civil.kind === 'gap' && <p className="field-error" role="alert">{civil.message}</p>}
         {timeTouched && civil.kind === 'ambiguous' && (
           <fieldset className="field">

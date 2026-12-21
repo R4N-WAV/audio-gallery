@@ -13,7 +13,8 @@ export function Transport() {
   const elapsedRef = useRef<HTMLSpanElement>(null)
   const dragging = useRef(false)
   const [, force] = useState(0)
-  useOptical(ref, { shape: 'rounded', radius: 22, rim: 6, displacement: 2 }, [p.trackId !== null])
+  const active = p.trackId !== null
+  useOptical(ref, { shape: 'rounded', radius: 22, rim: 6, displacement: 2 }, [active])
 
   // Reserve the transport height plus safe area for the list's padding and scroll-padding.
   useEffect(() => {
@@ -22,7 +23,7 @@ export function Transport() {
     const ro = new ResizeObserver(() => document.documentElement.style.setProperty('--transport-h', `${el.offsetHeight}px`))
     ro.observe(el)
     return () => { ro.disconnect(); document.documentElement.style.setProperty('--transport-h', '0px') }
-  }, [p.trackId !== null])
+  }, [active])
 
   // Draw only the small playhead while visible; no root state updates per frame.
   useEffect(() => {
@@ -73,7 +74,8 @@ export function Transport() {
   const isPlaying = p.desiredPlaying && p.actual !== 'blocked' && p.actual !== 'error'
   const busy = p.actual === 'loading' || p.actual === 'waiting' || p.actual === 'seeking'
   const d = Number.isFinite(p.duration) ? p.duration : 0
-  const title = t?.title ?? p.title
+  // While an older revision plays, keep the title it started with; never label it as the new mix.
+  const title = newer ? p.title : (t?.title ?? p.title)
   const status = p.actual === 'blocked' ? 'Tap to play' : p.actual === 'error' ? p.message : busy ? 'Loading…' : null
 
   return (

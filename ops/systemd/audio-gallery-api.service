@@ -1,0 +1,30 @@
+[Unit]
+Description=Audio Gallery API (loopback only; exposed via Tailscale Serve)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=audiogallery
+Group=audiogallery
+UMask=0077
+WorkingDirectory=/opt/audio-gallery
+EnvironmentFile=/etc/audio-gallery/env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node dist/server/server/main.js
+Restart=on-failure
+RestartSec=3
+# Read-only code, writable data root only.
+ProtectSystem=strict
+ReadWritePaths=/srv/audio-gallery
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=500
+
+[Install]
+WantedBy=multi-user.target

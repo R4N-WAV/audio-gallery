@@ -1,0 +1,30 @@
+[Unit]
+Description=Audio Gallery worker (validation and listening copies; no network)
+After=audio-gallery-api.service
+
+[Service]
+Type=simple
+User=audiogallery
+Group=audiogallery
+UMask=0077
+WorkingDirectory=/opt/audio-gallery
+EnvironmentFile=/etc/audio-gallery/env
+Environment=NODE_ENV=production
+# systemd already removes the network; decoders additionally run under prlimit.
+Environment=DECODER_SANDBOX=none
+ExecStart=/usr/bin/node dist/server/worker/main.js
+Restart=on-failure
+RestartSec=5
+PrivateNetwork=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/audio-gallery
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+MemoryMax=3G
+TasksMax=64
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=500
+
+[Install]
+WantedBy=multi-user.target
