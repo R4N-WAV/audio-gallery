@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { KINDS, type Kind, type PatchFields, type RevisionDescriptor, type TrackDetail, type TrackSummary } from '../../shared/dto'
 import { civilToMs, formatBytes, formatDuration, formatGalleryDate, msToCivil, type CivilResult } from '../../shared/time'
 import { ACCEPT_ATTRIBUTE, validateTitle } from '../../shared/text'
-import { api, ApiError, originalUrl } from '../api'
+import { ApiError } from '../api'
+import { backend } from '../backend'
 import { refresh } from '../store'
 import { addFiles, isSupportedName, replaceIntent } from '../upload/controller'
 import { peekWav, type PeekInfo } from '../upload/wavinfo'
@@ -33,7 +34,7 @@ export function EditSheet({ t, zone, onClose }: Props) {
 
   const dirty = form.title !== base.form.title || form.date !== base.form.date || form.time !== base.form.time || form.kind !== base.form.kind || replacement !== null
   const loadDetail = useCallback(async () => {
-    try { setDetail(await api<TrackDetail>(`/api/tracks/${t.id}`)) } catch (e) { setError((e as Error).message) }
+    try { setDetail(await backend().getTrack(t.id)) } catch (e) { setError((e as Error).message) }
   }, [t.id])
   useEffect(() => { void loadDetail() }, [loadDetail, t.editSeq, t.candidate?.phase, t.phase])
 
@@ -77,7 +78,7 @@ export function EditSheet({ t, zone, onClose }: Props) {
     if (!Object.keys(patch).length) { onClose(); return }
     setBusy(true)
     try {
-      await api(`/api/tracks/${t.id}`, { method: 'PATCH', json: { editSeq: seq, ...patch } })
+      await backend().patchTrack(t.id, seq, patch)
       await refresh()
       onClose()
     } catch (e) {
@@ -86,9 +87,9 @@ export function EditSheet({ t, zone, onClose }: Props) {
     } finally { setBusy(false) }
   }
 
-  async function act(path: string, json: unknown, after?: () => void) {
+  async function act(op: () => Promise<void>, after?: () => void) {
     setBusy(true); setError(null)
-    try { await api(path, { json }); await refresh(); await loadDetail(); after?.() } catch (e) {
+    try { await op(); await refresh(); await loadDetail(); after?.() } catch (e) {
       if (e instanceof ApiError && e.code === 'stale_edit') setStale((e.body.track as TrackSummary) ?? t)
       else setError((e as Error).message)
     } finally { setBusy(false) }
@@ -189,9 +190,9 @@ export function EditSheet({ t, zone, onClose }: Props) {
             )}
             <div className="notice-actions">
               {detail.candidatePatch && Object.keys(detail.candidatePatch).length > 0 &&
-                <button type="button" className="btn" disabled={busy} onClick={() => void act(`/api/tracks/${t.id}/candidate`, { action: 'publish', applyEdits: true, editSeq: t.editSeq })}>Use new file with those edits</button>}
-              <button type="button" className="btn" disabled={busy} onClick={() => void act(`/api/tracks/${t.id}/candidate`, { action: 'publish', applyEdits: false, editSeq: t.editSeq })}>Use new file, keep current details</button>
-              <button type="button" className="btn ghost" disabled={busy} onClick={() => void act(`/api/tracks/${t.id}/candidate`, { action: 'dismiss', editSeq: t.editSeq })}>Keep current file</button>
+                <button type="button" className="btn" disabled={busy} onClick={() => void act(() => backend().resolveCandidate(t.id, 'publish', true, t.editSeq))}>Use new file with those edits</button>}
+              <button type="button" className="btn" disabled={busy} onClick={() => void act(() => backend().resolveCandidate(t.id, 'publish', false, t.editSeq))}>Use new file, keep current details</button>
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => void act(() => backend().resolveCandidate(t.id, 'dismiss', false, t.editSeq))}>Keep current file</button>
             </div>
           </section>
         )}
@@ -199,15 +200,15 @@ export function EditSheet({ t, zone, onClose }: Props) {
           <section className="notice" role="status">
             <p>The new version {cand.sourceName} could not be used: {cand.errorMessage ?? 'unknown reason'}</p>
             <div className="notice-actions">
-              {cand.phase === 'preview_failed' && <button type="button" className="btn" disabled={busy} onClick={() => void act(`/api/revisions/${cand.revId}/retry`, {})}>Retry preparing</button>}
-              <button type="button" className="btn ghost" disabled={busy} onClick={() => void act(`/api/tracks/${t.id}/candidate`, { action: 'dismiss', editSeq: t.editSeq })}>Dismiss</button>
+              {cand.phase === 'preview_failed' && <button type="button" className="btn" disabled={busy} onClick={() => void act(() => backend().retry(cand.revId))}>Retry preparing</button>}
+              <button type="button" className="btn ghost" disabled={busy} onClick={() => void act(() => backend().resolveCandidate(t.id, 'dismiss', false, t.editSeq))}>Dismiss</button>
             </div>
           </section>
         )}
         {(t.phase === 'preview_failed' || (t.phase === 'received' && t.errorMessage)) && (
           <section className="notice" role="status">
             <p>{t.phase === 'preview_failed' ? 'The listening copy could not be made. The original WAV is safe and can be downloaded.' : 'The audio could not be checked yet.'} {t.errorMessage}</p>
-            <button type="button" className="btn" disabled={busy} onClick={() => void act(`/api/revisions/${t.currentRev}/retry`, {})}>Retry</button>
+            <button type="button" className="btn" disabled={busy} onClick={() => void act(() => backend().retry(t.currentRev))}>Retry</button>
           </section>
         )}
 
@@ -223,10 +224,10 @@ export function EditSheet({ t, zone, onClose }: Props) {
                     <span className="hint version-meta">Added {formatGalleryDate(r.createdMs, zone)}{r.restoredMs ? `, restored ${formatGalleryDate(r.restoredMs, zone)}` : ''} · {formatDuration(r.durationMs)} · {formatBytes(r.bytes)}</span>
                   </div>
                   <div className="version-actions">
-                    {r.phase !== 'rejected' && r.phase !== 'received' && <a className="btn ghost small" href={originalUrl(r.id)} download>Download</a>}
+                    {r.phase !== 'rejected' && r.phase !== 'received' && <a className="btn ghost small" href={backend().originalUrl(r.id)} download>Download</a>}
                     {!r.isCurrent && r.phase === 'ready' && (confirmRestore === r.id ? (
                       <>
-                        <button type="button" className="btn small" disabled={busy} onClick={() => void act(`/api/tracks/${t.id}/restore`, { revId: r.id, editSeq: t.editSeq }, () => setConfirmRestore(null))}>Make current</button>
+                        <button type="button" className="btn small" disabled={busy} onClick={() => void act(() => backend().restore(t.id, r.id, t.editSeq), () => setConfirmRestore(null))}>Make current</button>
                         <button type="button" className="btn ghost small" onClick={() => setConfirmRestore(null)}>Cancel</button>
                       </>
                     ) : <button type="button" className="btn ghost small" onClick={() => setConfirmRestore(r.id)}>Restore</button>)}

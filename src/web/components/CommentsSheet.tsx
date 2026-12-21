@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { NoteDto, NotesPage, TrackDetail, TrackSummary } from '../../shared/dto'
+import type { NoteDto, TrackSummary } from '../../shared/dto'
 import { formatGalleryDate } from '../../shared/time'
-import { api, ApiError, uuid } from '../api'
+import { ApiError, uuid } from '../api'
+import { backend } from '../backend'
 import { refresh } from '../store'
 import { getPlayer } from '../player'
 import { Sheet } from './Sheet'
@@ -23,14 +24,8 @@ export function CommentsSheet({ t, zone, onClose }: Props) {
 
   const load = useCallback(async () => {
     try {
-      const all: NoteDto[] = []
-      let cursor: string | null = null
-      do {
-        const page: NotesPage = await api<NotesPage>(`/api/tracks/${t.id}/notes?limit=200${cursor ? `&after=${encodeURIComponent(cursor)}` : ''}`)
-        all.push(...page.notes); cursor = page.next
-      } while (cursor)
-      setNotes(all); setLoadError(null)
-      const d = await api<TrackDetail>(`/api/tracks/${t.id}`)
+      setNotes(await backend().listNotes(t.id)); setLoadError(null)
+      const d = await backend().getTrack(t.id)
       setRevNames(new Map(d.revisions.map((r) => [r.id, r.sourceName])))
     } catch (e) { setLoadError((e as Error).message) }
   }, [t.id])
@@ -44,7 +39,7 @@ export function CommentsSheet({ t, zone, onClose }: Props) {
   async function send(p: Pending) {
     setPending({ ...p, failed: null })
     try {
-      const note = await api<NoteDto>(`/api/tracks/${t.id}/notes`, { json: { id: p.id, body: p.body, revisionId: p.revisionId } })
+      const note = await backend().postNote(t.id, { id: p.id, body: p.body, revisionId: p.revisionId })
       setNotes((n) => [...(n ?? []).filter((x) => x.id !== note.id), note])
       setPending(null)
       void refresh()

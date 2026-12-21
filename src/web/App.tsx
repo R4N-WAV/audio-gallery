@@ -2,7 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TrackSummary } from '../shared/dto'
 import { EMPTY_FILTERS, activeFilterCount, applyQuery, isSortKey, type Filters, type SortKey } from '../shared/sort'
 import { ACCEPT_ATTRIBUTE } from '../shared/text'
-import { retryNow, useGallery } from './store'
+import { resetEtag, retryNow, useGallery } from './store'
+import { backend } from './backend'
+import type { B2Backend } from './b2/backend'
+import { ConnectScreen } from './components/ConnectScreen'
+import { DevicesSheet } from './components/DevicesSheet'
 import { addFiles, setAnnouncer } from './upload/controller'
 import { playTrack, toggle, usePlayer } from './player'
 import { useOptical, pressLight, schedule } from './optics'
@@ -21,6 +25,7 @@ type SheetState =
   | { kind: 'comments'; trackId: string }
   | { kind: 'edit'; trackId: string }
   | { kind: 'filters' }
+  | { kind: 'devices' }
   | null
 
 const PAGE = 60
@@ -42,6 +47,7 @@ export function App() {
   const [dragDepth, setDragDepth] = useState(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [status, setStatus] = useState('')
+  const [connectedNote] = useState(() => { const v = sessionStorage.getItem('ag.justConnected'); sessionStorage.removeItem('ag.justConnected'); return v === '1' })
   const invoker = useRef<HTMLElement | null>(null)
   const pickerRef = useRef<HTMLInputElement>(null)
   const addRef = useRef<HTMLButtonElement>(null)
@@ -151,22 +157,26 @@ export function App() {
           {count > 0 && <span className="count-label">{count} {count === 1 ? 'recording' : 'recordings'}</span>}
           <input ref={pickerRef} type="file" multiple accept={ACCEPT_ATTRIBUTE} className="visually-hidden" tabIndex={-1} aria-hidden="true"
             onChange={(e) => { const fs = [...(e.target.files ?? [])]; e.target.value = ''; if (fs.length) addFiles(fs) }} />
-          <button ref={addRef} type="button" className="add-btn surface press" aria-label="Add audio" onPointerDown={pressLight} onClick={() => pickerRef.current?.click()}>
+          {g.load !== 'connect' && <button ref={addRef} type="button" className="add-btn surface press" aria-label="Add audio" onPointerDown={pressLight} onClick={() => pickerRef.current?.click()}>
             <span className="press-visual"><Icon name="plus" size={22} /></span>
-          </button>
+          </button>}
         </header>
-        <Toolbar query={query} onQuery={setQuery} sort={sort} onSort={setSort} filterCount={filterCount}
-          onFilters={(el) => { invoker.current = el; setSheet({ kind: 'filters' }) }} />
+        {g.load !== 'connect' && <Toolbar query={query} onQuery={setQuery} sort={sort} onSort={setSort} filterCount={filterCount}
+          onFilters={(el) => { invoker.current = el; setSheet({ kind: 'filters' }) }} />}
         {g.offline && <p className="offline" role="status">Offline. Showing the last loaded list. <button type="button" className="link" onClick={retryNow}>Retry</button></p>}
         {notice && <p className="notice" role="status">{notice} <button type="button" className="link" onClick={() => setNotice(null)}>OK</button></p>}
-        <TransferTray onChooseFiles={() => pickerRef.current?.click()} />
+        {g.load !== 'connect' && <TransferTray onChooseFiles={() => pickerRef.current?.click()} />}
 
         <main className="list-area">
+          {connectedNote && g.load !== 'connect' && <p className="notice" role="status">This device is now connected to your gallery.</p>}
+          {g.load === 'connect' && (
+            <ConnectScreen onConnected={(c) => { (backend() as B2Backend).connect(c); resetEtag(); retryNow() }} />
+          )}
           {g.load === 'loading' && <p className="placeholder" role="status">Loading your recordings…</p>}
           {g.load === 'error' && (
             <div className="state-box" role="alert">
               <h2>Can’t reach your gallery</h2>
-              <p>{g.error} Your recordings are not lost; the server just isn’t answering. Check that this device is connected to your private network.</p>
+              <p>{g.error} Your recordings are not lost; {backend().kind === 'b2' ? 'your storage just isn’t answering. Check the connection.' : 'the server just isn’t answering. Check that this device is connected to your private network.'}</p>
               <button type="button" className="btn primary" onClick={retryNow}>Retry</button>
             </div>
           )}
@@ -223,8 +233,12 @@ export function App() {
       )}
       {sheet?.kind === 'comments' && sheetTrack && <CommentsSheet t={sheetTrack} zone={zone} onClose={closeSheet} />}
       {sheet?.kind === 'edit' && sheetTrack && <EditSheet t={sheetTrack} zone={zone} onClose={closeSheet} />}
+      {sheet?.kind === 'devices' && (
+        <DevicesSheet onClose={closeSheet} onDisconnect={() => { (backend() as B2Backend).disconnect(); setSheet(null); resetEtag(); retryNow() }} />
+      )}
       {sheet?.kind === 'filters' && (
-        <FilterSheet filters={filters} onChange={setFilters} onClose={closeSheet} resultCount={results.length} formats={formats.length ? formats : ['wav']} />
+        <FilterSheet filters={filters} onChange={setFilters} onClose={closeSheet} resultCount={results.length} formats={formats.length ? formats : ['wav']}
+          onDevices={backend().kind === 'b2' ? () => setSheet({ kind: 'devices' }) : undefined} />
       )}
     </div>
   )

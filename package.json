@@ -20,7 +20,10 @@
     "test": "vitest run",
     "test:e2e": "playwright test --trace off",
     "fixtures": "node scripts/make-fixtures.mjs",
-    "check": "npm run typecheck && npm run lint && npm test && npm run build"
+    "check": "npm run typecheck && npm run lint && npm test && npm run build",
+    "build:pages": "VITE_STORAGE=b2 vite build --base /audio-gallery/ --outDir dist/pages && cp dist/pages/index.html dist/pages/404.html && touch dist/pages/.nojekyll",
+    "build:pages-test": "VITE_STORAGE=b2 VITE_S3_TEST_ORIGIN=http://127.0.0.1:4431 vite build --outDir dist/pages-test",
+    "test:e2e:b2": "npm run build:pages-test && playwright test -c playwright.b2.config.ts --trace off"
   },
   "dependencies": {
     "@fastify/static": "11.0.0",
@@ -41,6 +44,8 @@
     "eslint": "9.39.5",
     "eslint-plugin-react-hooks": "7.1.1",
     "idb-keyval": "6.3.0",
+    "mediabunny": "1.66.8",
+    "qrcode-generator": "2.0.4",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tsx": "4.23.16",

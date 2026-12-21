@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { TrackSummary } from '../shared/dto'
-import { listenUrl } from './api'
+import { backend } from './backend'
 import { getGallery } from './store'
 
 export type Actual = 'idle' | 'loading' | 'playing' | 'paused' | 'waiting' | 'seeking' | 'ended' | 'error' | 'blocked'
@@ -38,7 +38,7 @@ export const media = audio
 export const getPlayer = () => state
 export function usePlayer(): PlayerState { return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => state) }
 
-const expectedSrc = () => (state.revisionId ? new URL(listenUrl(state.revisionId), location.href).href : '')
+const expectedSrc = () => (state.revisionId ? new URL(backend().listenUrl(state.revisionId), location.href).href : '')
 
 function doPlay() {
   const op = ++operationGeneration
@@ -53,13 +53,13 @@ function doPlay() {
 
 /** Must be called synchronously from a user gesture: assigns a known URL and calls play() at once. */
 export function playTrack(t: TrackSummary, queueIds: string[]) {
-  if (t.phase !== 'ready') return
+  if (!backend().playable(t)) return
   operationGeneration++
   audio.pause()
   sourceGeneration++
   pendingSeek = null
   lastPosition = 0
-  audio.src = listenUrl(t.currentRev)
+  audio.src = backend().listenUrl(t.currentRev)
   set({ trackId: t.id, revisionId: t.currentRev, title: t.title, actual: 'loading', duration: t.durationMs ? t.durationMs / 1000 : NaN,
     queueIds, cursor: queueIds.indexOf(t.id) })
   doPlay()
@@ -79,7 +79,7 @@ export function retry() {
   if (!state.revisionId) return
   const pos = lastPosition
   sourceGeneration++
-  audio.src = listenUrl(state.revisionId)
+  audio.src = backend().listenUrl(state.revisionId)
   pendingSeek = pos
   set({ actual: 'loading' })
   doPlay()
@@ -100,7 +100,7 @@ function advance(dir: 1 | -1): boolean {
   const q = state.queueIds
   for (let i = state.cursor + dir, steps = 0; i >= 0 && i < q.length && steps < q.length; i += dir, steps++) {
     const t = byId.get(q[i]!)
-    if (t && t.phase === 'ready') {
+    if (t && backend().playable(t)) {
       const skipped = steps
       playTrack(t, q)
       if (skipped) set({ message: `Skipped ${skipped} recording${skipped > 1 ? 's' : ''} that ${skipped > 1 ? 'are' : 'is'} not playable yet.` })
@@ -118,7 +118,7 @@ export function previous() {
 /** Explicit switch to a newer version, always from the start. */
 export function playNewVersion() {
   const t = state.trackId ? getGallery().byId.get(state.trackId) : null
-  if (t && t.phase === 'ready') playTrack(t, state.queueIds)
+  if (t && backend().playable(t)) playTrack(t, state.queueIds)
 }
 
 export function setGenericLockScreen(on: boolean) {

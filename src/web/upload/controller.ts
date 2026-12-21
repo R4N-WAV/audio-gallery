@@ -5,9 +5,14 @@ import { chunkBounds, chunkCount, retryDelayMs } from '../../shared/chunks'
 import { SUPPORTED_EXTENSIONS } from '../../shared/text'
 import { api, ApiError, NetworkError, WRITE_HEADERS, uuid } from '../api'
 import { refresh } from '../store'
+import { backend } from '../backend'
+import type { B2Backend } from '../b2/backend'
+import { newResume, prepareListening, uploadOriginal, PART_BYTES, type B2Resume } from '../b2/upload'
+import { MediaError, validateWavBlob } from '../b2/wavblob'
+import { StorageError } from '../b2/s3'
 
 export type UploadPhase =
-  | 'queued' | 'sending' | 'retrying' | 'paused' | 'finishing' | 'saved' | 'failed' | 'rejected' | 'needs-file' | 'cancelled'
+  | 'queued' | 'checking' | 'sending' | 'retrying' | 'paused' | 'finishing' | 'saved' | 'preparing' | 'failed' | 'rejected' | 'needs-file' | 'cancelled'
 
 export interface UploadItem {
   localId: string
@@ -25,7 +30,7 @@ export interface UploadItem {
   file: File | null
 }
 
-interface Persisted { requestKey: string; transferId: string | null; name: string; size: number; lastModified: number; intent: TransferIntent }
+interface Persisted { requestKey: string; transferId: string | null; name: string; size: number; lastModified: number; intent: TransferIntent; b2?: B2Resume }
 
 const MAX_ACTIVE = 2
 const MAX_AUTO_RETRIES = 5
@@ -35,6 +40,7 @@ const listeners = new Set<() => void>()
 const requestKeys = new Map<string, string>()
 const digests = new Map<string, Promise<string | null>>()
 const aborters = new Map<string, AbortController>()
+const b2State = new Map<string, B2Resume>()
 function emit() { items = [...items]; listeners.forEach((l) => l()) }
 function patch(id: string, p: Partial<UploadItem>) { items = items.map((i) => (i.localId === id ? { ...i, ...p } : i)); listeners.forEach((l) => l()) }
 const get = (id: string) => items.find((i) => i.localId === id)
@@ -45,7 +51,9 @@ export function setAnnouncer(fn: (msg: string) => void) { announce = fn }
 export function isSupportedName(name: string) { const l = name.toLowerCase(); return SUPPORTED_EXTENSIONS.some((e) => l.endsWith(e)) }
 
 /** Before durable receipt, closing the page would lose bytes. */
-export function hasUnsaved(): boolean { return items.some((i) => ['queued', 'sending', 'retrying', 'finishing'].includes(i.phase)) }
+export function hasUnsaved(): boolean { return items.some((i) => ['queued', 'checking', 'sending', 'retrying', 'finishing'].includes(i.phase)) }
+/** Local work that should finish before closing (originals are already safe). */
+export function hasLocalWork(): boolean { return items.some((i) => i.phase === 'preparing') }
 export function isBusy(): boolean { return items.some((i) => i.phase !== 'failed' && i.phase !== 'rejected' && i.phase !== 'cancelled' && i.phase !== 'needs-file' && i.phase !== 'paused') }
 
 function startDigest(localId: string, file: File) {
@@ -80,7 +88,7 @@ export function addFiles(files: File[], intent: TransferIntent = { kind: 'new' }
 }
 
 function pump() {
-  const active = items.filter((i) => ['sending', 'finishing', 'retrying'].includes(i.phase)).length
+  const active = items.filter((i) => ['checking', 'sending', 'finishing', 'retrying'].includes(i.phase)).length
   const next = items.filter((i) => i.phase === 'queued').slice(0, Math.max(0, MAX_ACTIVE - active))
   for (const it of next) void run(it.localId)
 }
@@ -110,7 +118,7 @@ function persistKey(localId: string) { return `upload:${localId}` }
 
 async function persist(it: UploadItem) {
   if (!it.file) return
-  const rec: Persisted = { requestKey: requestKeys.get(it.localId)!, transferId: it.transferId, name: it.name, size: it.size, lastModified: it.file.lastModified, intent: it.intent }
+  const rec: Persisted = { requestKey: requestKeys.get(it.localId)!, transferId: it.transferId, name: it.name, size: it.size, lastModified: it.file.lastModified, intent: it.intent, b2: b2State.get(it.localId) }
   try { await idbSet(persistKey(it.localId), rec) } catch { /* private mode: no recovery */ }
 }
 
@@ -121,6 +129,7 @@ function retryable(e: unknown): boolean {
 }
 
 async function run(localId: string) {
+  if (backend().kind === 'b2') return runB2(localId)
   const it0 = get(localId)
   if (!it0?.file) return
   const file = it0.file
@@ -198,13 +207,69 @@ async function run(localId: string) {
   }
 }
 
+/** Serverless path: validate locally, upload to the owner's bucket, then make the listening copy here. */
+async function runB2(localId: string) {
+  const it0 = get(localId)
+  if (!it0?.file) return
+  const file = it0.file
+  const b = backend() as B2Backend
+  const ac = new AbortController()
+  aborters.set(localId, ac)
+  try {
+    patch(localId, { phase: 'checking', message: null })
+    const v = await validateWavBlob(file)
+    patch(localId, { phase: 'sending' })
+    let r = b2State.get(localId)
+    if (!r) { r = newResume(it0.intent); b2State.set(localId, r); await persist(get(localId)!) }
+    const ids = await uploadOriginal(b, file, it0.intent, v, r, {
+      signal: ac.signal, digest: digests.get(localId) ?? Promise.resolve(null),
+      progress: (acked, inflight) => patch(localId, { acked, inflight, attempts: 0 }),
+      persist: async (x) => { b2State.set(localId, x); await persist(get(localId)!) },
+    })
+    patch(localId, { phase: 'preparing', trackId: ids.trackId, revId: ids.revId, acked: file.size, inflight: 0, message: null })
+    await del(persistKey(localId)).catch(() => undefined)
+    void refresh()
+    try {
+      const outcome = await prepareListening(b, ids.revId, file)
+      patch(localId, { phase: 'saved', file: null, message: outcome === 'unsupported' ? 'Saved. This browser can’t make listening copies; the original plays meanwhile.' : null })
+    } catch (e) {
+      patch(localId, { phase: 'saved', file: null, message: `Saved. Listening copy failed: ${(e as Error).message}` })
+    }
+    void refresh()
+    const saved = items.filter((i) => i.phase === 'saved').length
+    if (!hasUnsaved() && !hasLocalWork()) announce(`${saved} of ${items.filter((i) => i.phase !== 'cancelled').length} saved to your storage.`)
+  } catch (e) {
+    if ((e as Error).name === 'AbortError') return
+    const it = get(localId)!
+    if (e instanceof MediaError) {
+      patch(localId, { phase: 'rejected', message: e.message, inflight: 0, file: null })
+      announce(`${it.name} was not added: ${e.message}`)
+    } else if (e instanceof StorageError && (e.status === 401 || e.status === 403 || e.status === 404)) {
+      patch(localId, { phase: 'failed', inflight: 0, message: e.message })
+    } else if (it.attempts < MAX_AUTO_RETRIES) {
+      const attempts = it.attempts + 1
+      patch(localId, { phase: 'retrying', attempts, inflight: 0, message: e instanceof StorageError && e.status === 0 ? 'Connection lost. Retrying…' : `${(e as Error).message} Retrying…` })
+      setTimeout(() => { if (get(localId)?.phase === 'retrying') { patch(localId, { phase: 'queued' }); pump() } }, retryDelayMs(attempts))
+    } else {
+      patch(localId, { phase: 'paused', inflight: 0, message: 'Paused after several failed attempts. Resume when the connection is back.' })
+    }
+  } finally {
+    aborters.delete(localId)
+    pump()
+  }
+}
+
 export function resume(localId: string) { const it = get(localId); if (it?.file) { patch(localId, { phase: 'queued', attempts: 0, message: null }); pump() } }
 
 export async function cancel(localId: string) {
   const it = get(localId)
   if (!it) return
   aborters.get(localId)?.abort()
-  if (it.transferId && it.phase !== 'saved') {
+  const r = b2State.get(localId)
+  if (backend().kind === 'b2' && r?.uploadId && !['saved', 'preparing'].includes(it.phase)) {
+    await (backend() as B2Backend).s3?.abortMultipart(r.key, r.uploadId).catch(() => undefined)
+  }
+  if (backend().kind === 'server' && it.transferId && it.phase !== 'saved') {
     try { await api(`/api/transfers/${it.transferId}`, { method: 'DELETE' }) } catch (e) {
       if (e instanceof ApiError && e.status === 409) { patch(localId, { message: 'Already being saved; it will appear in the list.' }); return }
     }
@@ -225,6 +290,7 @@ export async function restorePersisted() {
     const localId = key.slice('upload:'.length)
     if (get(localId)) continue
     requestKeys.set(localId, rec.requestKey)
+    if (rec.b2) b2State.set(localId, rec.b2)
     items.push({ localId, name: rec.name, size: rec.size, intent: rec.intent, phase: 'needs-file', acked: 0, inflight: 0,
       message: 'Interrupted. Choose the same file again to resume.', transferId: rec.transferId, trackId: null, revId: null, attempts: 0, file: null })
   }
@@ -239,6 +305,20 @@ export async function reselect(localId: string, file: File) {
   const it = get(localId)
   if (!it) return
   if (file.size !== it.size) { patch(localId, { message: 'That file has a different size. Choose the original export.' }); return }
+  const r = b2State.get(localId)
+  if (backend().kind === 'b2') {
+    patch(localId, { message: 'Checking the file…' })
+    for (const [n, hash] of Object.entries(r?.partHashes ?? {})) {
+      const i = Number(n)
+      const blob = file.slice((i - 1) * PART_BYTES, Math.min(file.size, i * PART_BYTES))
+      if ((await sha256Hex(await blob.arrayBuffer())) !== hash) {
+        patch(localId, { message: 'This is not the same file that was being uploaded. Choose the original export, or cancel.' })
+        return
+      }
+    }
+    patch(localId, { file, phase: 'queued', message: null })
+    startDigest(localId, file); pump(); return
+  }
   if (!it.transferId) { patch(localId, { file, phase: 'queued' }); startDigest(localId, file); pump(); return }
   patch(localId, { message: 'Checking the file…' })
   try {

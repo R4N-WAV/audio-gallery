@@ -12,11 +12,13 @@ function loadDismissed(): Set<string> { try { return new Set(JSON.parse(localSto
 function describe(i: UploadItem, prep: string | null): string {
   switch (i.phase) {
     case 'queued': return 'Waiting'
+    case 'checking': return 'Checking audio…'
+    case 'preparing': return 'Saved. Making listening copy — keep this page open a moment'
     case 'sending': return `Sending ${Math.floor(((i.acked + i.inflight) / i.size) * 100)}%`
     case 'retrying': return i.message ?? 'Retrying…'
     case 'paused': return i.message ?? 'Paused'
     case 'finishing': return 'Saving on the server…'
-    case 'saved': return prep ?? 'Saved on the server'
+    case 'saved': return i.message ?? prep ?? 'Saved'
     case 'failed': return i.message ?? 'Failed'
     case 'rejected': return `Not added. ${i.message ?? ''}`
     case 'needs-file': return i.message ?? 'Choose the file again to resume'
@@ -56,19 +58,22 @@ export function TransferTray({ onChooseFiles }: { onChooseFiles: () => void }) {
     return 'Saved'
   }
   const total = visible.length
-  const saved = visible.filter((u) => u.phase === 'saved').length
+  const saved = visible.filter((u) => u.phase === 'saved' || u.phase === 'preparing').length
   const ready = visible.filter((u) => prepOf(u) === 'Ready to play').length
   const bytes = visible.reduce((a, u) => a + u.size, 0)
-  const sent = visible.reduce((a, u) => a + (u.phase === 'saved' ? u.size : Math.min(u.size, u.acked + u.inflight)), 0)
-  const allSaved = total > 0 && saved === visible.filter((u) => u.phase !== 'rejected' && u.phase !== 'failed').length
+  const sent = visible.reduce((a, u) => a + (u.phase === 'saved' || u.phase === 'preparing' ? u.size : Math.min(u.size, u.acked + u.inflight)), 0)
+  // Safe once nothing is still uploading or being prepared here; rejected files have nothing left to send.
+  const inFlight = visible.some((u) => ['queued', 'checking', 'sending', 'retrying', 'finishing', 'preparing', 'paused', 'needs-file'].includes(u.phase))
+  const allSaved = total > 0 && !inFlight
+  const safe = allSaved && saved > 0
   const failedCount = visible.filter((u) => ['rejected', 'failed', 'paused', 'needs-file'].includes(u.phase)).length + rejected.length
   const summary = total ? `${saved} of ${total} saved${ready ? `, ${ready} ready` : ''}` : `${rejected.length} not added`
 
   return (
     <section className="tray" aria-label="Uploads">
       <button type="button" className="tray-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="tray-summary">{summary}{allSaved && total > 0 && failedCount === 0 ? <span className="tray-safe">. Safe to close this page.</span> : null}
-          {failedCount > 0 && <span className="tray-safe">. {failedCount} need{failedCount === 1 ? 's' : ''} attention.</span>}</span>
+        <span className="tray-summary">{summary}{safe ? <span className="tray-safe">. Safe to close this page.</span> : null}
+          {failedCount > 0 && <span className="tray-safe">{safe ? ' ' : '. '}{failedCount} need{failedCount === 1 ? 's' : ''} attention.</span>}</span>
         {total > 0 && !allSaved && <span className="tray-bar" aria-hidden="true"><span style={{ width: `${bytes ? (sent / bytes) * 100 : 0}%` }} /></span>}
         <Icon name="chevron" size={16} />
       </button>

@@ -11,6 +11,29 @@ The browser is only a client. The server owns every file, note and date. There a
 
 ---
 
+## Two ways to run it
+
+| | **Serverless (GitHub Pages + your Backblaze B2 bucket)** | **Self-hosted server** |
+| --- | --- | --- |
+| What you run | Nothing. The site is static; recordings live in your own private B2 bucket. | An always-on Linux host + Tailscale on each device |
+| Build | `npm run build:pages` → `dist/pages` (published on the `gh-pages` branch) | `npm run build` (details below) |
+| Listening copy | Made by the uploading browser (AAC via WebCodecs; Chrome/Edge on Windows/macOS). Until then the original WAV streams. | Made by the server's FFmpeg worker |
+| Sync | Append-only change log in the bucket; devices poll every 60 s and on focus | Server database |
+
+### Serverless setup (one time)
+
+1. Create a free Backblaze account and a **private** B2 bucket (e.g. in EU Central). Note its **S3 endpoint** (e.g. `s3.eu-central-003.backblazeb2.com`).
+2. Bucket Settings → **CORS rules** → *Share everything in this bucket with one origin* → `https://r4n-wav.github.io` (S3-compatible API).
+3. Application Keys → **Add a New Application Key**, restricted to that bucket, Read and Write. Copy the `keyID` and `applicationKey` (shown once).
+4. Open the gallery on the desktop, enter endpoint, bucket, keyID and applicationKey, and press **Connect**.
+5. Phone: Filters → Display → **Devices** → **Show code**, scan with the iPhone camera, tap the link.
+
+The key is stored only in each device's browser storage and travels to the phone in the URL fragment, which browsers never send to any server. Anyone with the QR code or the key has full access to the recordings, so only scan it on your own devices. B2's free tier covers 10 GB of storage; the app polls sparingly to stay within the free daily request allowance.
+
+Test the serverless build locally against an in-memory S3 stand-in that verifies every signature: `npm run test:e2e:b2`.
+
+---
+
 ## Requirements
 
 | Thing | Version used here | Notes |

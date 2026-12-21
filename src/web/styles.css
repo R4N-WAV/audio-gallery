@@ -139,7 +139,9 @@ button { cursor: pointer; }
 .row-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .row-title { font-size: 16px; line-height: 21px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-meta { font-size: 13px; line-height: 18px; color: var(--detail); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-status { margin-left: 10px; color: var(--ink); opacity: 1; }
+.row-meta { display: flex; align-items: baseline; min-width: 0; }
+.row-meta time { flex: none; }
+.row-status { margin-left: 10px; color: var(--ink); min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-status::before { content: ""; display: inline-block; width: 5px; height: 5px; border-radius: 50%; border: 1px solid currentColor; margin-right: 6px; vertical-align: 1px; }
 .row-duration { color: var(--detail); font-size: 13px; font-variant-numeric: tabular-nums; min-width: 40px; text-align: right; padding-right: 2px; }
 @media (max-width: 359px) { .row-duration { display: none; } .row-main { grid-template-columns: 32px minmax(0, 1fr); } }
@@ -328,3 +330,12 @@ dialog.comments .sheet-body { height: min(92dvh, 900px); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0ms !important; animation-duration: 0ms !important; scroll-behavior: auto !important; }
 }
+
+/* Serverless connection */
+.state-box.connect { max-width: 520px; }
+.state-box.connect form { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
+.state-box.connect .field input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; }
+.state-box.connect .btn { align-self: flex-start; margin-top: 8px; }
+.devices h3 { font-size: 15px; font-weight: 500; margin: 8px 0 6px; }
+.devices .qr { display: block; width: 240px; height: 240px; margin: 14px 0 18px; border-radius: 14px; image-rendering: pixelated; background: #fff; }
+.devices .hint { margin: 0 0 12px; }

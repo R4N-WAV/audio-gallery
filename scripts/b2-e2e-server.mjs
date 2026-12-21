@@ -1,0 +1,17 @@
+#!/usr/bin/env node
+// Test harness for the serverless build: a fake B2 (S3 API) plus a static server for dist/pages-test.
+import fs from 'node:fs'
+import http from 'node:http'
+import path from 'node:path'
+import { startFakeS3 } from '../tests/fake-s3.mjs'
+
+const root = path.resolve('dist/pages-test')
+const s3 = await startFakeS3({ port: 4431, bucket: 'test-audio-gallery', keyId: 'KEYIDTEST0000001', secret: 'SECRETtestsecretTESTsecret0001' })
+const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' }
+http.createServer((req, res) => {
+  if (req.url === '/__s3stats') { res.end(JSON.stringify(s3.stats)); return }
+  let p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname))
+  if (!p.startsWith(root) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) p = path.join(root, 'index.html')
+  res.writeHead(200, { 'content-type': types[path.extname(p)] ?? 'application/octet-stream' })
+  fs.createReadStream(p).pipe(res)
+}).listen(4432, '127.0.0.1', () => console.log('static on 4432, fake s3 on 4431'))

@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import type { GalleryResponse, TrackSummary } from '../shared/dto'
+import { backend } from './backend'
 
-export type LoadState = 'loading' | 'ready' | 'error'
+export type LoadState = 'loading' | 'ready' | 'error' | 'connect'
 export interface GalleryState {
   load: LoadState
   offline: boolean
@@ -29,18 +30,13 @@ export function isProcessing(t: TrackSummary): boolean {
 export async function refresh(): Promise<void> {
   const gen = ++generation
   try {
-    const res = await fetch('/api/gallery', { headers: etag ? { 'If-None-Match': etag } : {}, credentials: 'same-origin', cache: 'no-store' })
+    const r = await backend().fetchGallery(etag)
     if (gen !== generation) return
-    if (res.status === 304) { failures = 0; set({ offline: false, load: state.data ? 'ready' : state.load }); return }
-    if (!res.ok) {
-      let msg = `The gallery answered ${res.status}.`
-      try { msg = ((await res.json()) as { message: string }).message } catch { /* keep default */ }
-      throw Object.assign(new Error(msg), { status: res.status })
-    }
-    const data = await res.json() as GalleryResponse
-    if (gen !== generation) return
+    if (r.status === 'connect') { failures = 0; set({ load: 'connect', data: null, byId: new Map(), offline: false }); return }
+    if (r.status === 'not-modified') { failures = 0; set({ offline: false, load: state.data ? 'ready' : state.load }); return }
+    const data: GalleryResponse = r.data
     if (state.data && data.seq < state.data.seq) return
-    etag = res.headers.get('ETag')
+    etag = r.etag
     failures = 0
     set({ data, byId: new Map(data.tracks.map((t) => [t.id, t])), load: 'ready', offline: false, error: null })
   } catch (e) {
@@ -57,7 +53,8 @@ function schedule() {
   clearTimeout(timer)
   if (document.visibilityState === 'hidden') return
   const busy = extraBusy() || (state.data?.tracks.some(isProcessing) ?? false)
-  const base = busy ? 2000 : 10_000
+  // Serverless storage bills listings: poll gently and rely on focus/visibility refreshes.
+  const base = backend().kind === 'b2' ? (busy ? 5000 : 60_000) : busy ? 2000 : 10_000
   const delay = failures ? Math.min(60_000, base * 2 ** Math.min(failures, 5)) : base
   timer = window.setTimeout(() => void refresh(), delay)
 }
@@ -72,6 +69,7 @@ export function startPolling(busy: () => boolean) {
   void refresh()
 }
 
+export function resetEtag() { etag = null }
 export function retryNow() { failures = 0; if (!state.data) set({ load: 'loading', error: null }); void refresh() }
 
 export function useGallery(): GalleryState {

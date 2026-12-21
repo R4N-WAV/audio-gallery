@@ -9,12 +9,12 @@ import { useState } from 'react'
 export const KIND_LABEL: Record<Kind, string> = { unclassified: 'Unclassified', beat: 'Beat', demo: 'Demo', other: 'Other' }
 const PREP: { key: PrepFilter; label: string }[] = [{ key: 'ready', label: 'Ready' }, { key: 'processing', label: 'Preparing' }, { key: 'failed', label: 'Needs attention' }]
 
-interface Props { filters: Filters; onChange: (f: Filters) => void; onClose: () => void; resultCount: number; formats: string[] }
+interface Props { filters: Filters; onChange: (f: Filters) => void; onClose: () => void; resultCount: number; formats: string[]; onDevices?: () => void }
 
 function toggle<T>(list: T[], v: T): T[] { return list.includes(v) ? list.filter((x) => x !== v) : [...list, v] }
 const num = (s: string) => (s.trim() === '' || !Number.isFinite(Number(s)) ? null : Math.max(0, Number(s)))
 
-export function FilterSheet({ filters: f, onChange, onClose, resultCount, formats }: Props) {
+export function FilterSheet({ filters: f, onChange, onClose, resultCount, formats, onDevices }: Props) {
   const [opaque, setOpaque] = useState(opaquePreferred())
   const { genericLockScreen } = usePlayer()
   const count = activeFilterCount(f)
@@ -81,6 +81,7 @@ export function FilterSheet({ filters: f, onChange, onClose, resultCount, format
           <legend>Display</legend>
           <label className="switch"><input type="checkbox" checked={opaque} onChange={(e) => { setOpaque(e.target.checked); setOpticsPreference(e.target.checked) }} />Opaque controls (no glass effect)</label>
           <label className="switch"><input type="checkbox" checked={genericLockScreen} onChange={(e) => setGenericLockScreen(e.target.checked)} />Hide song titles on the lock screen</label>
+          {onDevices && <button type="button" className="btn ghost" onClick={onDevices}>Devices: connect your phone</button>}
         </fieldset>
       </div>
       <footer className="sheet-foot">

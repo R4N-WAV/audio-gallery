@@ -1,5 +1,5 @@
 import type { TrackSummary } from '../../shared/dto'
-import { originalUrl } from '../api'
+import { backend } from '../backend'
 import { Sheet } from './Sheet'
 
 interface Props { t: TrackSummary; anchor: DOMRect | null; onClose: () => void; onComments: () => void; onEdit: () => void }
@@ -16,7 +16,7 @@ export function RowMenu({ t, anchor, onClose, onComments, onEdit }: Props) {
           Comments{t.noteCount > 0 && <span className="count" aria-label={`${t.noteCount} comments`}>{t.noteCount}</span>}
         </button>
         {verified ? (
-          <a className="menu-item" href={originalUrl(t.currentRev)} download onClick={() => setTimeout(onClose, 50)}>
+          <a className="menu-item" href={backend().originalUrl(t.currentRev)} download onClick={() => setTimeout(onClose, 50)}>
             Download <span className="menu-hint">{t.sourceName}</span>
           </a>
         ) : (

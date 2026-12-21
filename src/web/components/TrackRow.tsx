@@ -3,13 +3,14 @@ import type { TrackSummary } from '../../shared/dto'
 import { formatDuration, formatGalleryDate } from '../../shared/time'
 import { Glyph, Icon } from './Glyph'
 import { pressLight } from '../optics'
+import { backend } from '../backend'
 
 export function statusLine(t: TrackSummary): string | null {
   switch (t.phase) {
     case 'received': return t.errorMessage ? 'Couldn’t check the audio — open Edit file to retry' : 'Checking audio'
-    case 'verified': return 'Preparing listening copy'
+    case 'verified': return backend().kind === 'b2' ? 'Preparing listening copy · plays the original' : 'Preparing listening copy'
     case 'encoding': return 'Preparing listening copy'
-    case 'preview_failed': return 'Listening copy failed — original is safe'
+    case 'preview_failed': return backend().kind === 'b2' ? 'Plays the original WAV (no listening copy yet)' : 'Listening copy failed — original is safe'
     default: break
   }
   if (t.candidate) {
@@ -32,8 +33,8 @@ interface Props {
 
 export const TrackRow = memo(function TrackRow({ t, zone, isCurrent, playing, onPlay, onMenu }: Props) {
   const status = statusLine(t)
-  const playable = t.phase === 'ready'
-  const glyph = isCurrent ? 'current' : t.phase === 'preview_failed' ? 'failed' : !playable ? 'pending' : 'idle'
+  const playable = backend().playable(t)
+  const glyph = isCurrent ? 'current' : !playable ? 'pending' : 'idle'
   const verb = isCurrent && playing ? 'Pause' : 'Play'
   return (
     <li className={`row${isCurrent ? ' is-current' : ''}${playable ? '' : ' is-pending'}`} data-track-id={t.id}>
