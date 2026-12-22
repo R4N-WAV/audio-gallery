@@ -17,6 +17,8 @@ export interface Backend {
   /** Synchronous so a tap can assign it and call play() at once. Stable per revision within a session. */
   listenUrl(revId: string): string
   originalUrl(revId: string): string
+  /** Delete a track with all its versions and comments. Absent where the backend doesn't offer it. */
+  deleteTrack?(id: string): Promise<void>
   /** Whether a row may start playback (B2 can stream the original while the listening copy is pending). */
   playable(t: TrackSummary): boolean
 }

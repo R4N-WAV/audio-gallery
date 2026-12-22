@@ -17,6 +17,7 @@ export type GalleryEvent =
   | { type: 'note.added'; noteId: string; trackId: string; revId: string | null; body: string; createdMs: number }
   | { type: 'track.restored'; trackId: string; revId: string; baseSeq: number }
   | { type: 'candidate.resolved'; trackId: string; revId: string; action: 'publish' | 'dismiss'; applyEdits: boolean; baseSeq: number }
+  | { type: 'track.deleted'; trackId: string }
 
 export interface StoredEvent { key: string; at: number; event: GalleryEvent }
 
@@ -40,9 +41,11 @@ export interface LibraryState {
   revs: Map<string, Rev>
   /** Edits that arrived on a stale sequence; the writer reports them as "changed on another device". */
   rejectedEdits: Set<string>
+  /** Deleted tracks: later or late-arriving events about them are dropped, never held. */
+  deleted: Set<string>
 }
 
-export function emptyState(): LibraryState { return { seq: 0, lastKey: null, seen: new Set(), pending: [], tracks: new Map(), revs: new Map(), rejectedEdits: new Set() } }
+export function emptyState(): LibraryState { return { seq: 0, lastKey: null, seen: new Set(), pending: [], tracks: new Map(), revs: new Map(), rejectedEdits: new Set(), deleted: new Set() } }
 
 /** Re-list this far back on every poll: another device's clock may be behind. */
 export const OVERLAP_MS = 15 * 60_000
@@ -82,7 +85,16 @@ export function fold(s: LibraryState, events: StoredEvent[]): LibraryState {
 
 /** Returns false when the event refers to something not seen yet (it will be retried). */
 function applyOne(s: LibraryState, key: string, at: number, e: GalleryEvent): boolean {
+  const tid = 'trackId' in e ? e.trackId : 'revId' in e ? s.revs.get(e.revId)?.trackId : undefined
+  if (tid && s.deleted.has(tid)) return true
   switch (e.type) {
+    case 'track.deleted': {
+      s.deleted.add(e.trackId)
+      s.tracks.delete(e.trackId)
+      for (const [id, r] of s.revs) if (r.trackId === e.trackId) s.revs.delete(id)
+      s.pending = s.pending.filter((p) => !('trackId' in p.event) || p.event.trackId !== e.trackId)
+      return true
+    }
     case 'upload.saved': {
       if (s.revs.has(e.revId)) return true
       const rev: Rev = { id: e.revId, trackId: e.trackId, sourceName: e.sourceName, bytes: e.bytes, sha256: e.sha256, format: e.format,
@@ -215,12 +227,12 @@ export function pendingListening(s: LibraryState): string[] {
 
 /** Serializable snapshot so a returning device folds only new events. */
 export function serialize(s: LibraryState): string {
-  return JSON.stringify({ seq: s.seq, lastKey: s.lastKey, seen: [...s.seen], pending: s.pending, tracks: [...s.tracks.values()], revs: [...s.revs.values()], rejectedEdits: [...s.rejectedEdits] })
+  return JSON.stringify({ seq: s.seq, lastKey: s.lastKey, seen: [...s.seen], pending: s.pending, tracks: [...s.tracks.values()], revs: [...s.revs.values()], rejectedEdits: [...s.rejectedEdits], deleted: [...s.deleted] })
 }
 export function deserialize(raw: string): LibraryState {
-  const o = JSON.parse(raw) as { seq: number; lastKey: string | null; seen?: string[]; pending?: StoredEvent[]; tracks: Track[]; revs: Rev[]; rejectedEdits: string[] }
+  const o = JSON.parse(raw) as { seq: number; lastKey: string | null; seen?: string[]; pending?: StoredEvent[]; tracks: Track[]; revs: Rev[]; rejectedEdits: string[]; deleted?: string[] }
   return { seq: o.seq, lastKey: o.lastKey, seen: new Set(o.seen ?? []), pending: o.pending ?? [], tracks: new Map(o.tracks.map((t) => [t.id, t])),
-    revs: new Map(o.revs.map((r) => [r.id, r])), rejectedEdits: new Set(o.rejectedEdits) }
+    revs: new Map(o.revs.map((r) => [r.id, r])), rejectedEdits: new Set(o.rejectedEdits), deleted: new Set(o.deleted ?? []) }
 }
 
 /** Time for a new event key: never earlier than anything this device has already seen. */

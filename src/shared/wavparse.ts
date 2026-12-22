@@ -15,6 +15,8 @@ export interface WavInfo {
   chunks: string[]
   /** The header carried a streaming placeholder size; the audio runs to the end of the file. */
   streamingHeader: boolean
+  /** Recording date/time written inside the file (Broadcast WAV "bext" origination), as local wall time. */
+  origination: { date: string; time: string } | null
 }
 
 const MB = (n: number) => `${(n / 1e6).toFixed(1)} MB`
@@ -65,6 +67,7 @@ export async function parseWavFrom(r: ByteReader, limits: WavLimits): Promise<Wa
     let fmt: View | null = null
     let dataOffset = -1, dataBytes = -1
     let streamingHeader = false
+    let origination: { date: string; time: string } | null = null
     const chunks: string[] = []
     for (let n = 0; n < MAX_CHUNKS && pos + 8 <= size; n++) {
       const h = await readAt(fh, pos, 8)
@@ -79,6 +82,12 @@ export async function parseWavFrom(r: ByteReader, limits: WavLimits): Promise<Wa
       const bodyEnd = bodyStart + len
       if (!Number.isSafeInteger(bodyEnd)) throw new MediaError('corrupt', 'The WAV structure is damaged.')
       chunks.push(id)
+      if (id === 'bext' && len >= 338 && bodyEnd <= size) {
+        // EBU Tech 3285: OriginationDate (10 chars, yyyy-mm-dd) at 320, OriginationTime (8 chars, hh:mm:ss) at 330.
+        const b = await readAt(fh, bodyStart + 320, 18)
+        const date = b.str(0, 10).replace(/[:/ _.]/g, '-'), time = b.str(10, 18).replace(/[-/ _.]/g, ':')
+        if (/^(19|20)\d\d-\d\d-\d\d$/.test(date) && /^\d\d:\d\d:\d\d$/.test(time)) origination = { date, time }
+      }
       if (id === 'fmt ') {
         if (fmt) throw new MediaError('corrupt', 'The WAV file has two format chunks.')
         if (len < 16 || len > 1024) throw new MediaError('corrupt', 'The WAV format chunk has an invalid size.')
@@ -149,6 +158,6 @@ export async function parseWavFrom(r: ByteReader, limits: WavLimits): Promise<Wa
       throw new MediaError('too_long', `The recording is longer than the ${Math.round(limits.maxDurationSeconds / 60)}-minute limit.`)
     }
     void fh
-    return { format: 'wav', codec, sampleRate, channels, bitsPerSample: bits, blockAlign, extensible, dataOffset, dataBytes, frames, durationMs, chunks, streamingHeader }
+    return { format: 'wav', codec, sampleRate, channels, bitsPerSample: bits, blockAlign, extensible, dataOffset, dataBytes, frames, durationMs, chunks, streamingHeader, origination }
   }
 }

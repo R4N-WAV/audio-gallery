@@ -2,13 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TrackSummary } from '../shared/dto'
 import { EMPTY_FILTERS, activeFilterCount, applyQuery, isSortKey, type Filters, type SortKey } from '../shared/sort'
 import { ACCEPT_ATTRIBUTE } from '../shared/text'
-import { resetEtag, retryNow, useGallery } from './store'
+import { refresh, resetEtag, retryNow, useGallery } from './store'
 import { backend } from './backend'
 import type { B2Backend } from './b2/backend'
 import { ConnectScreen } from './components/ConnectScreen'
 import { DevicesSheet } from './components/DevicesSheet'
+import { DeleteSheet } from './components/DeleteSheet'
 import { addFiles, setAnnouncer } from './upload/controller'
-import { playTrack, toggle, usePlayer } from './player'
+import { pause, playTrack, toggle, usePlayer } from './player'
 import { useOptical, pressLight, schedule } from './optics'
 import { Toolbar } from './components/Toolbar'
 import { TrackRow } from './components/TrackRow'
@@ -26,6 +27,7 @@ type SheetState =
   | { kind: 'edit'; trackId: string }
   | { kind: 'filters' }
   | { kind: 'devices' }
+  | { kind: 'delete'; trackId: string }
   | null
 
 const PAGE = 60
@@ -229,10 +231,20 @@ export function App() {
       {sheet?.kind === 'menu' && sheetTrack && (
         <RowMenu t={sheetTrack} anchor={sheet.anchor} onClose={closeSheet}
           onComments={() => setSheet({ kind: 'comments', trackId: sheetTrack.id })}
-          onEdit={() => setSheet({ kind: 'edit', trackId: sheetTrack.id })} />
+          onEdit={() => setSheet({ kind: 'edit', trackId: sheetTrack.id })}
+          onDelete={backend().deleteTrack ? () => setSheet({ kind: 'delete', trackId: sheetTrack.id }) : undefined} />
       )}
       {sheet?.kind === 'comments' && sheetTrack && <CommentsSheet t={sheetTrack} zone={zone} onClose={closeSheet} />}
       {sheet?.kind === 'edit' && sheetTrack && <EditSheet t={sheetTrack} zone={zone} onClose={closeSheet} />}
+      {sheet?.kind === 'delete' && sheetTrack && (
+        <DeleteSheet t={sheetTrack} onClose={closeSheet} onConfirm={async () => {
+          if (player.trackId === sheetTrack.id) pause()
+          await backend().deleteTrack!(sheetTrack.id)
+          setSheet(null)
+          setStatus(`Deleted ${sheetTrack.title}.`)
+          await refresh()
+        }} />
+      )}
       {sheet?.kind === 'devices' && (
         <DevicesSheet onClose={closeSheet} onDisconnect={() => { (backend() as B2Backend).disconnect(); setSheet(null); resetEtag(); retryNow() }} />
       )}

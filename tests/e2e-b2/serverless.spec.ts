@@ -41,7 +41,7 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   expect(vault).not.toContain('test-audio-gallery')
 
   await d.locator('input[type=file][multiple]').setInputFiles([
-    payload('long-60s-48k-stereo.wav', 'Bus demo (v3).wav'), payload('f32-over-unity-cue.wav', 'நிலா — Ærlig.wav'), payload('float-nan.wav', 'Broken.wav'),
+    payload('long-60s-48k-stereo.wav', 'Bus demo (v3).wav'), payload('f32-over-unity-cue.wav', 'நிலா — Ærlig.wav'), payload('float-nan.wav', 'Broken.wav'), payload('bext-dated.wav', 'Dated take.wav'),
   ])
   const tray = d.getByRole('region', { name: 'Uploads' })
   await expect(tray.getByText(/Not added\. The file contains invalid/)).toBeVisible({ timeout: 30_000 })
@@ -66,6 +66,8 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   await expect(p.getByRole('button', { name: 'Play Bus demo (v3)', exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(p.getByRole('button', { name: 'Play நிலா — Ærlig', exact: true })).toBeVisible()
   await expect(p.getByRole('button', { name: /Broken/ })).toHaveCount(0)
+  // The list date comes from the file itself (embedded recording date), not the upload time.
+  await expect(p.getByRole('listitem').filter({ hasText: 'Dated take' })).toContainText('3 Nov 2025 · 01:13')
   // Nothing may be wider than the phone, or mobile browsers zoom the whole page out.
   expect(await p.evaluate(() => [...document.querySelectorAll('body *')].every((el) => el.getBoundingClientRect().right <= innerWidth + 0.5))).toBe(true)
 
@@ -94,6 +96,7 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   const res = await p.request.get(href!)
   expect(res.headers()['content-disposition']).toContain('Bus%20demo%20(v3).wav')
   expect(sha(await res.body())).toBe(sha(fs.readFileSync(path.join(FIX, 'long-60s-48k-stereo.wav'))))
+  await p.keyboard.press('Escape') // close the menu
 
   // A third, fresh session sees the rename and the comment (state lives only in the bucket).
   const third = await browser.newContext()
@@ -104,6 +107,25 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   await expect(q.getByRole('button', { name: 'Play Bus demo (final)', exact: true })).toBeVisible({ timeout: 30_000 })
   await q.getByRole('button', { name: 'More options for Bus demo (final)' }).click()
   await expect(q.getByRole('button', { name: /^Comments/ })).toContainText('1')
+  await q.keyboard.press('Escape')
+
+  // Delete from the phone: confirmation first, then the track and its audio are gone everywhere.
+  const keysBefore = await (await q.request.get('/__s3keys')).json() as string[]
+  await p.getByRole('button', { name: 'More options for நிலா — Ærlig' }).tap()
+  await p.getByRole('button', { name: 'Delete…' }).tap()
+  const confirm = p.getByRole('dialog', { name: 'Delete நிலா — Ærlig' })
+  await expect(confirm).toContainText('can’t be undone')
+  await confirm.getByRole('button', { name: 'Cancel' }).tap()
+  await expect(p.getByRole('button', { name: 'Play நிலா — Ærlig', exact: true })).toBeVisible()
+  await p.getByRole('button', { name: 'More options for நிலா — Ærlig' }).tap()
+  await p.getByRole('button', { name: 'Delete…' }).tap()
+  await p.getByRole('dialog', { name: 'Delete நிலா — Ærlig' }).getByRole('button', { name: 'Delete' }).tap()
+  await expect(p.getByRole('button', { name: /நிலா/ })).toHaveCount(0)
+  const keysAfter = await (await q.request.get('/__s3keys')).json() as string[]
+  expect(keysBefore.filter((k) => k.startsWith('originals/')).length - keysAfter.filter((k) => k.startsWith('originals/')).length).toBe(1)
+  await q.reload()
+  await expect(q.getByRole('button', { name: 'Play Bus demo (final)', exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(q.getByRole('button', { name: /நிலா/ })).toHaveCount(0)
   const stats = await (await q.request.get('/__s3stats')).json() as { badSignatures: number }
   expect(stats.badSignatures).toBe(1) // only the deliberately wrong key
   expect(errors).toEqual([])

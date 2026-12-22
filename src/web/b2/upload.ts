@@ -1,5 +1,6 @@
 import type { TransferIntent } from '../../shared/dto'
 import { titleFromFilename } from '../../shared/text'
+import { fileGalleryMs } from '../../shared/filedate'
 import { uuid } from '../api'
 import type { B2Backend } from './backend'
 import { canMakeListeningCopy, makeListeningCopy } from './encode'
@@ -56,7 +57,8 @@ export async function uploadOriginal(b: B2Backend, file: File, intent: TransferI
     type: 'upload.saved', trackId: r.trackId, revId: r.revId, sourceName: file.name, bytes: file.size, sha256, format: 'wav',
     sampleRate: v.info.sampleRate, channels: v.info.channels, frames: v.info.frames, durationMs: v.info.durationMs, warnings: v.warnings,
     originalKey: r.key,
-    newTrack: intent.kind === 'new' ? { title: titleFromFilename(file.name), galleryMs: now, addedMs: now } : null,
+    // The list date comes from the file itself (embedded recording date, else when it was exported); "Added" is now.
+    newTrack: intent.kind === 'new' ? { title: titleFromFilename(file.name), galleryMs: fileGalleryMs({ origination: v.info.origination, lastModified: file.lastModified, now, zone: 'Europe/Oslo' }).ms, addedMs: now } : null,
     replace: intent.kind === 'replace' ? { baseSeq: intent.baseSeq, patch: intent.patch } : null,
   })
   return { trackId: r.trackId, revId: r.revId }

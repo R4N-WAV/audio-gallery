@@ -16,6 +16,8 @@ import { chunkCount } from '../shared/chunks.js'
 import { codePointLength, isSha256Hex, isUuid, searchKey, stripControls, titleFromFilename, validateTitle, SUPPORTED_EXTENSIONS } from '../shared/text.js'
 import { parseWav, MediaError } from '../worker/wav.js'
 import { getTrack } from './repo.js'
+import { fileGalleryMs } from '../shared/filedate.js'
+import type { WavInfo } from '../shared/wavparse.js'
 
 interface TransferRow {
   id: string; request_key: string; intent_json: string; expected_bytes: number; offset_bytes: number
@@ -320,6 +322,7 @@ export class TransferService {
     }
 
     let sha256: string
+    let info: WavInfo | null = null
     let existing = false
     try { await fsp.lstat(final); existing = true } catch { /* not yet published */ }
     if (existing) {
@@ -362,7 +365,7 @@ export class TransferService {
         return
       }
       try {
-        await parseWav(tmp, { maxDurationSeconds: this.cfg.maxDurationSeconds })
+        info = await parseWav(tmp, { maxDurationSeconds: this.cfg.maxDurationSeconds })
       } catch (e) {
         await fsp.rm(tmp, { force: true })
         if (e instanceof MediaError) {
@@ -380,8 +383,10 @@ export class TransferService {
       await fsyncPath(path.dirname(dir))
     } else {
       sha256 = await hashFile(final)
-      const info = await parseWav(final, { maxDurationSeconds: this.cfg.maxDurationSeconds }).catch((e: unknown) => e)
-      if (info instanceof MediaError) { this.reject(id, info.code, info.message); return }
+      const parsed = await parseWav(final, { maxDurationSeconds: this.cfg.maxDurationSeconds }).catch((e: unknown) => e as Error)
+      if (parsed instanceof MediaError) { this.reject(id, parsed.code, parsed.message); return }
+      if (parsed instanceof Error) throw parsed
+      info = parsed
     }
 
     const now = Date.now()
@@ -394,8 +399,9 @@ export class TransferService {
         if (intent.kind === 'new') {
           trackId = crypto.randomUUID()
           const title = titleFromFilename(name)
+          const galleryMs = fileGalleryMs({ origination: info?.origination ?? null, lastModified: t.last_modified_ms, now, zone: this.cfg.libraryZone }).ms
           this.db.prepare('INSERT INTO track(id,title,title_key,kind,gallery_ms,added_ms,current_rev,edit_seq) VALUES(?,?,?,\'unclassified\',?,?,?,1)')
-            .run(trackId, title, searchKey(title), now, now, revId)
+            .run(trackId, title, searchKey(title), galleryMs, now, revId)
         } else {
           trackId = intent.trackId
           if (!getTrack(this.db, trackId)) throw new AppError(404, 'not_found', 'Track not found.')

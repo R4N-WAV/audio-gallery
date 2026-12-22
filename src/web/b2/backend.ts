@@ -116,6 +116,14 @@ export class B2Backend implements Backend {
     if (!c) return Promise.reject(new ApiError(404, { code: 'not_found', message: 'There is no pending version.', retryable: false, requestId: '' }))
     return this.guarded(id, editSeq, { type: 'candidate.resolved', trackId: id, revId: c.revId, action, applyEdits, baseSeq: editSeq })
   }
+  /** Record the deletion first (every device drops the track), then remove its audio from the bucket. */
+  async deleteTrack(id: string) {
+    const revs = [...this.state.revs.values()].filter((r) => r.trackId === id)
+    const files = revs.flatMap((r) => [r.originalKey, ...(r.listenKey ? [r.listenKey] : [])])
+    await this.write({ type: 'track.deleted', trackId: id })
+    for (const r of revs) { this.urls.delete(`listen:${r.id}`); this.urls.delete(`original:${r.id}`) }
+    await Promise.all(files.map((k) => this.s3!.delete(k).catch(() => undefined)))
+  }
   /** Retry = prepare the listening copy on this device (needs a browser with an AAC encoder). */
   retryHandler: ((revId: string) => Promise<void>) | null = null
   async retry(revId: string) {

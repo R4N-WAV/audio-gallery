@@ -2,10 +2,10 @@ import type { TrackSummary } from '../../shared/dto'
 import { backend } from '../backend'
 import { Sheet } from './Sheet'
 
-interface Props { t: TrackSummary; anchor: DOMRect | null; onClose: () => void; onComments: () => void; onEdit: () => void }
+interface Props { t: TrackSummary; anchor: DOMRect | null; onClose: () => void; onComments: () => void; onEdit: () => void; onDelete?: () => void }
 
 /** Always the same three actions, in this order. A dialog of plain buttons (not role=menu). */
-export function RowMenu({ t, anchor, onClose, onComments, onEdit }: Props) {
+export function RowMenu({ t, anchor, onClose, onComments, onEdit, onDelete }: Props) {
   const verified = ['verified', 'encoding', 'ready', 'preview_failed'].includes(t.phase)
   const why = t.phase === 'received' ? 'The original is still being checked.' : null
   return (
@@ -23,6 +23,7 @@ export function RowMenu({ t, anchor, onClose, onComments, onEdit }: Props) {
           <button type="button" className="menu-item" aria-disabled="true" aria-describedby="dl-why">Download <span className="menu-hint" id="dl-why">{why}</span></button>
         )}
         <button type="button" className="menu-item" onClick={onEdit}>Edit file</button>
+        {onDelete && <><hr className="menu-sep" /><button type="button" className="menu-item danger" onClick={onDelete}>Delete…</button></>}
       </div>
     </Sheet>
   )

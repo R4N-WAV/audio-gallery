@@ -97,3 +97,16 @@ describe('event log fold', () => {
     expect(r.lastKey).toBe(s.lastKey)
   })
 })
+
+describe('delete', () => {
+  it('removes the track with its versions and notes, and ignores later or late events about it', () => {
+    const s = fold(emptyState(), [save('T', 'A'), listen('A'), save('U', 'X')])
+    fold(s, [ev({ type: 'track.deleted', trackId: 'T' })])
+    expect(toGallery(s, 'G', 'Z').tracks.map((t) => t.id)).toEqual(['U'])
+    expect(s.revs.has('A')).toBe(false)
+    fold(s, [ev({ type: 'note.added', noteId: 'n', trackId: 'T', revId: null, body: 'late', createdMs: 1 })])
+    expect(toDetail(s, 'T')).toBeNull()
+    expect(s.pending).toHaveLength(0)
+    expect(deserialize(serialize(s)).deleted.has('T')).toBe(true)
+  })
+})

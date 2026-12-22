@@ -16,7 +16,7 @@ test('mixed batch: each file succeeds or fails on its own, with reasons', async 
   const tray = page.getByRole('region', { name: 'Uploads' })
   await expect(tray.getByText('Not added. The file is empty (0 bytes).')).toBeVisible()
   await expect(tray.getByText('Not added. Only WAV files are supported in this version.')).toBeVisible()
-  await expect(tray.getByText(/Not added\. The file is truncated/)).toBeVisible({ timeout: 30_000 })
+  await expect(tray.getByText(/Not added\. The file is cut short: its header says/)).toBeVisible({ timeout: 30_000 })
   await expect(tray.getByRole('button', { name: 'Choose another file' }).first()).toBeVisible()
   await waitReady(page, 'Batch good')
   await expect(page.getByRole('button', { name: 'Play Same name', exact: true })).toHaveCount(2, { timeout: 30_000 })

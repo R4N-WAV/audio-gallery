@@ -85,6 +85,9 @@ export function makeFixtures() {
   // Streaming writers: placeholder data size (0xFFFFFFFF / 0) with the audio running to end of file, last frame cut.
   fs.writeFileSync(f('streaming-ffff.wav'), craftWav({ rate: 48000, channels: 2, bits: 16, data: Buffer.concat([Buffer.alloc(48000 * 4 * 2, 1), Buffer.alloc(2)]), dataSize: 0xffffffff }))
   fs.writeFileSync(f('streaming-zero.wav'), craftWav({ rate: 44100, channels: 1, bits: 16, data: Buffer.alloc(44100 * 2, 2), dataSize: 0 }))
+  // Broadcast WAV with an origination date/time in its bext chunk.
+  const bext = Buffer.alloc(602); bext.write('2025-11-03', 320, 'latin1'); bext.write('01:13:42', 330, 'latin1')
+  fs.writeFileSync(f('bext-dated.wav'), craftWav({ rate: 48000, channels: 2, bits: 24, data: sine24(48000, 2, 1), pre: [['bext', bext]] }))
   fs.writeFileSync(f('partial-frame.wav'), craftWav({ rate: 48000, channels: 2, bits: 24, data: Buffer.alloc(6 * 1000 + 4) }))
   return FIXTURE_DIR
 }
