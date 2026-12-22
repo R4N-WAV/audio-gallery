@@ -3,6 +3,14 @@ import { isVault, openVault, passwordProblem, sealVault } from '../../src/web/b2
 
 const cfg = { endpoint: 's3.eu-central-003.backblazeb2.com', bucket: 'my-gallery', keyId: '0051234567890abcdef0000001', appKey: 'K005abcdefghijklmnopqrstuvwxyz012' }
 
+import { validateConfig } from '../../src/web/b2/config.js'
+describe('storage settings', () => {
+  it('accepts B2 bucket names with capital letters', () => {
+    expect(validateConfig({ endpoint: 's3.eu-central-003.backblazeb2.com', bucket: 'Ranuj-Audio-Gallery-2026', keyId: '0051234567890abcdef0000001', appKey: 'K005abcdefghijklmnopqrstuvwxyz012' })).toBeNull()
+    expect(validateConfig({ endpoint: 's3.eu-central-003.backblazeb2.com', bucket: 'has space', keyId: '0051234567890abcdef0000001', appKey: 'K005abcdefghijklmnopqrstuvwxyz012' })).toMatch(/bucket name/)
+  })
+})
+
 describe('password vault', () => {
   it('round-trips with the right password and refuses a wrong one', async () => {
     const v = await sealVault(cfg, 'harmony on the night bus', 100_000)

@@ -16,7 +16,8 @@ export function regionOf(endpoint: string): string {
 
 export function validateConfig(c: Partial<StorageConfig>): string | null {
   if (!c.endpoint || !/^[a-z0-9.-]+(:\d+)?$/i.test(c.endpoint)) return 'Enter the S3 endpoint shown on the bucket, like s3.eu-central-003.backblazeb2.com.'
-  if (!c.bucket || !/^[a-z0-9-]{6,63}$/.test(c.bucket)) return 'Enter the bucket name exactly as created (lowercase letters, numbers and dashes).'
+  // B2 bucket names: 6–63 letters (either case), digits and dashes.
+  if (!c.bucket || !/^[A-Za-z0-9-]{6,63}$/.test(c.bucket)) return 'Enter the bucket name exactly as it appears in Backblaze (6–63 letters, numbers and dashes, no spaces).'
   if (!c.keyId || !/^[A-Za-z0-9]{12,40}$/.test(c.keyId)) return 'The keyID looks wrong. Copy it again from Application Keys.'
   if (!c.appKey || !/^[A-Za-z0-9+/=_-]{20,80}$/.test(c.appKey)) return 'The applicationKey looks wrong. Copy it again (it is shown only once when created).'
   return null
