@@ -199,13 +199,13 @@ button { cursor: pointer; }
 /* Transport */
 .transport-dock { position: fixed; left: 0; right: 0; bottom: calc(10px + var(--safe-b)); z-index: 20; pointer-events: none; }
 .transport {
-  pointer-events: auto; position: relative; max-width: 820px; margin: 0 auto; width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  pointer-events: auto; cursor: pointer; position: relative; max-width: 820px; margin: 0 auto; width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   border-radius: 22px; padding: 12px 16px 10px;
 }
 @media (min-width: 860px) { .transport { width: 796px; } }
 .transport-top { display: flex; align-items: center; gap: 12px; }
 .transport-text { flex: 1; min-width: 0; }
-.transport-title { margin: 0; font-size: 16px; line-height: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.transport-title { display: block; max-width: 100%; border: 0; padding: 0; background: transparent; text-align: left; margin: 0; font-size: 16px; line-height: 21px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .transport-sub { margin: 2px 0 0; font-size: 13px; line-height: 18px; color: var(--detail); min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .new-version { color: var(--ink); }
 .transport-controls { display: flex; align-items: center; gap: 2px; }
@@ -334,7 +334,7 @@ dialog.comments .sheet-body { height: min(92dvh, 900px); }
 /* Serverless connection */
 .state-box.connect { max-width: 520px; }
 .state-box.connect form { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
-.state-box.connect .field input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; }
+.state-box.connect .field input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; } /* under 16px iOS zooms the whole page on focus */
 .state-box.connect .btn { align-self: flex-start; margin-top: 8px; }
 .devices h3 { font-size: 15px; font-weight: 500; margin: 8px 0 6px; }
 .devices .hint { margin: 0 0 12px; }
@@ -350,3 +350,47 @@ dialog.comments .sheet-body { height: min(92dvh, 900px); }
 .confirm { padding: 18px 18px 16px; }
 .confirm h2 { font-size: 18px; font-weight: 500; margin: 0 0 8px; overflow-wrap: anywhere; }
 .confirm p { color: var(--detail); margin: 0 0 16px; font-size: 15px; }
+
+/* Enlarged player: one full-height slide per recording, snapping vertically. */
+dialog.now-playing {
+  --np-glyph: min(42vw, 26vh, 190px); --np-mid: 50%;
+  pointer-events: auto; position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden;
+  color: var(--ink); background: radial-gradient(ellipse 110% 60% at 50% 42%, #1d1d1f 0%, #0c0c0c 55%, var(--canvas) 100%);
+}
+dialog.now-playing::backdrop { background: var(--canvas); }
+.np-scroll { position: absolute; inset: 0; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
+.np-scroll::-webkit-scrollbar { display: none; }
+.np-slide { position: relative; height: 100%; scroll-snap-align: start; scroll-snap-stop: always; }
+.np-hit { position: absolute; inset: 0; width: 100%; border: 0; padding: 0; background: transparent; touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+.np-hit:focus-visible { outline-offset: -6px; }
+.np-glyph, .np-sign { position: absolute; left: 50%; top: var(--np-mid); transform: translate(-50%, -50%); }
+.np-glyph { width: var(--np-glyph); height: auto; color: #8f8f8f; transition: color 200ms; }
+.np-slide.is-active .np-glyph { color: #fff; }
+.np-glyph path { stroke-width: .7; }
+.np-sign { width: 92px; height: 92px; border-radius: 50%; display: grid; place-items: center; background: #f5f5f5; color: #050505; box-shadow: 0 10px 34px rgb(0 0 0 / .7); }
+.np-text { position: absolute; left: 24px; right: 24px; top: calc(var(--np-mid) + var(--np-glyph) * .6 + 18px); text-align: center; }
+.np-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 24px; line-height: 30px; font-weight: 500; overflow-wrap: anywhere; }
+.np-date { display: block; margin-top: 6px; color: var(--detail); font-size: 14px; font-variant-numeric: tabular-nums; }
+.np-head { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+  padding: max(12px, env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right, 0px)) 0 calc(16px + env(safe-area-inset-left, 0px)); }
+.np-close { pointer-events: auto; width: 48px; height: 48px; border: 0; border-radius: 50%; display: grid; place-items: center; }
+.np-count { color: var(--detail); font-size: 14px; font-variant-numeric: tabular-nums; }
+.np-foot { position: absolute; left: 0; right: 0; bottom: 0; max-width: 620px; margin: 0 auto; padding: 0 24px calc(18px + var(--safe-b)); }
+.np-status { margin: 0 0 4px; min-height: 18px; text-align: center; font-size: 13px; line-height: 18px; color: var(--detail); }
+.np-controls { display: flex; align-items: center; justify-content: center; gap: 28px; margin-top: 4px; }
+.np-controls .t-btn { width: 56px; height: 56px; border-radius: 28px; }
+.np-controls .t-play { width: 72px; height: 72px; border-radius: 36px; }
+.np-foot .seek { height: 40px; }
+.np-foot .time { font-size: 13px; }
+/* Short screens (phone sideways): the middle is the button, so only the seek bar stays below. */
+@media (max-height: 520px) {
+  dialog.now-playing { --np-glyph: 24vh; --np-mid: 36%; }
+  .np-sign { width: 76px; height: 76px; }
+  .np-title { font-size: 20px; line-height: 25px; -webkit-line-clamp: 1; }
+  .np-controls { display: none; }
+  .np-foot { padding-bottom: calc(6px + var(--safe-b)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.now-playing[open] { animation: np-in 260ms var(--ease-out); transform-origin: 50% 100%; }
+}
+@keyframes np-in { from { transform: translateY(8%) scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }

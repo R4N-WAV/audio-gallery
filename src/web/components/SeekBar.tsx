@@ -1,0 +1,66 @@
+import { useEffect, useRef, useState } from 'react'
+import { formatDuration } from '../../shared/time'
+import { media, seek, usePlayer } from '../player'
+
+/** Elapsed time, seek slider and duration of the current recording. */
+export function SeekBar({ title }: { title: string }) {
+  const p = usePlayer()
+  const rangeRef = useRef<HTMLInputElement>(null)
+  const elapsedRef = useRef<HTMLSpanElement>(null)
+  const dragging = useRef(false)
+  const [, force] = useState(0)
+  const d = Number.isFinite(p.duration) ? p.duration : 0
+
+  // Draw only the small playhead while visible; no root state updates per frame.
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      if (!dragging.current && rangeRef.current) {
+        const d = Number.isFinite(media.duration) ? media.duration : p.duration
+        rangeRef.current.max = String(Number.isFinite(d) ? d : 0)
+        rangeRef.current.value = String(media.currentTime)
+        const text = `${formatDuration(media.currentTime * 1000)} of ${formatDuration(Number.isFinite(d) ? d * 1000 : null)}`
+        rangeRef.current.setAttribute('aria-valuetext', text)
+        if (elapsedRef.current) elapsedRef.current.textContent = formatDuration(media.currentTime * 1000)
+      }
+      if (!media.paused && document.visibilityState === 'visible') raf = requestAnimationFrame(tick)
+    }
+    tick()
+    const restart = () => { cancelAnimationFrame(raf); tick() }
+    media.addEventListener('play', restart); media.addEventListener('seeked', restart); media.addEventListener('loadedmetadata', restart)
+    const onTime = () => { if (document.visibilityState !== 'visible' || media.paused) restart() }
+    media.addEventListener('timeupdate', onTime)
+    document.addEventListener('visibilitychange', restart)
+    return () => { cancelAnimationFrame(raf); media.removeEventListener('play', restart); media.removeEventListener('timeupdate', onTime); media.removeEventListener('seeked', restart); media.removeEventListener('loadedmetadata', restart); document.removeEventListener('visibilitychange', restart) }
+  }, [p.trackId, p.duration])
+
+  // Native input/change (React's onChange is the input event): show interim position, throttle
+  // interim seeks while dragging, and commit a precise currentTime on release or key press.
+  useEffect(() => {
+    const el = rangeRef.current
+    if (!el) return
+    let lastInterim = 0
+    const onInput = () => {
+      dragging.current = true
+      const v = Number(el.value)
+      const text = formatDuration(v * 1000)
+      if (elapsedRef.current) elapsedRef.current.textContent = text
+      el.setAttribute('aria-valuetext', `${text} of ${formatDuration(Number(el.max) * 1000)}`)
+      const now = performance.now()
+      if (now - lastInterim > 250) { lastInterim = now; seek(v) }
+    }
+    const onChange = () => { seek(Number(el.value)); dragging.current = false; force((n) => n + 1) }
+    el.addEventListener('input', onInput)
+    el.addEventListener('change', onChange)
+    return () => { el.removeEventListener('input', onInput); el.removeEventListener('change', onChange) }
+  }, [p.trackId])
+
+  return (
+    <div className="seek-row">
+      <span className="time" ref={elapsedRef}>0:00</span>
+      <input ref={rangeRef} className="seek" type="range" min={0} max={d || 0} step="any" defaultValue={0} aria-label={`Seek in ${title}`}
+        onPointerDown={() => { dragging.current = true }} onBlur={() => { dragging.current = false }} />
+      <span className="time">{formatDuration(d ? d * 1000 : null)}</span>
+    </div>
+  )
+}

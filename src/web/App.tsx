@@ -98,7 +98,7 @@ export function App() {
   const onPlay = useCallback((t: TrackSummary) => {
     if (player.trackId === t.id && player.revisionId === t.currentRev) { toggle(); return }
     // Snapshot the ordered playable ids at selection time.
-    playTrack(t, results.filter((x) => x.phase === 'ready').map((x) => x.id))
+    playTrack(t, results.filter((x) => backend().playable(x)).map((x) => x.id))
   }, [player.trackId, player.revisionId, results])
 
   const onMenu = useCallback((t: TrackSummary, anchor: HTMLElement) => {
@@ -225,7 +225,7 @@ export function App() {
         </main>
       </div>
       <div className="drop-hint" aria-hidden="true"><span>Drop WAV files to add them</span></div>
-      <div className="transport-dock" inert={sheet !== null}><Transport /></div>
+      <div className="transport-dock" inert={sheet !== null}><Transport zone={zone} /></div>
       <div className="visually-hidden" role="status" aria-live="polite">{status}</div>
 
       {sheet?.kind === 'menu' && sheetTrack && (

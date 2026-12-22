@@ -146,6 +146,11 @@ function render() {
   const t0 = performance.now()
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
   const W = innerWidth, H = innerHeight
+  // While the page is pinch- or focus-zoomed, iOS places fixed layers and reports rects in different
+  // coordinates, so highlights would float beside their controls. The CSS rim alone is enough then.
+  const zoomed = Math.abs((window.visualViewport?.scale ?? 1) - 1) > 0.01
+  canvas.style.visibility = zoomed ? 'hidden' : ''
+  if (zoomed) return
   if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr) }
   // Never 100vh/100vw: on iOS Safari 100vh is the collapsed-toolbar height and would stretch the drawing.
   if (canvas.style.width !== `${W}px`) canvas.style.width = `${W}px`
