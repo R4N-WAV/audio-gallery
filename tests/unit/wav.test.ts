@@ -23,6 +23,15 @@ describe('RIFF/WAVE parser', () => {
   ])('rejects %s as %s', async (name, code) => {
     await expect(parseWav(fixture(name), L)).rejects.toSatisfy((e: unknown) => e instanceof MediaError && e.code === code)
   })
+  it('accepts streaming headers (placeholder size) using the audio actually present', async () => {
+    const a = await parseWav(fixture('streaming-ffff.wav'), L)
+    expect(a).toMatchObject({ streamingHeader: true, frames: 96000, durationMs: 2000 })
+    const b = await parseWav(fixture('streaming-zero.wav'), L)
+    expect(b).toMatchObject({ streamingHeader: true, frames: 44100, channels: 1 })
+  })
+  it('explains a genuinely cut-short file with numbers', async () => {
+    await expect(parseWav(fixture('truncated.wav'), L)).rejects.toThrow(/header says 1\.2 MB of audio, but only 0\.7 MB is there/)
+  })
   it('enforces the duration cap', async () => {
     await expect(parseWav(fixture('long-60s-48k-stereo.wav'), { maxDurationSeconds: 30 })).rejects.toMatchObject({ code: 'too_long' })
   })

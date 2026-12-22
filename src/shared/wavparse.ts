@@ -13,7 +13,13 @@ export interface WavInfo {
   frames: number
   durationMs: number
   chunks: string[]
+  /** The header carried a streaming placeholder size; the audio runs to the end of the file. */
+  streamingHeader: boolean
 }
+
+const MB = (n: number) => `${(n / 1e6).toFixed(1)} MB`
+/** Sizes written by streaming tools that did not know the length in advance. */
+const PLACEHOLDER_SIZES = new Set([0xffffffff, 0x7fffffff, 0xfffffffe, 0])
 
 export class MediaError extends Error {
   constructor(readonly code: string, message: string) { super(message) }
@@ -58,6 +64,7 @@ export async function parseWavFrom(r: ByteReader, limits: WavLimits): Promise<Wa
     let pos = 12
     let fmt: View | null = null
     let dataOffset = -1, dataBytes = -1
+    let streamingHeader = false
     const chunks: string[] = []
     for (let n = 0; n < MAX_CHUNKS && pos + 8 <= size; n++) {
       const h = await readAt(fh, pos, 8)
@@ -82,7 +89,15 @@ export async function parseWavFrom(r: ByteReader, limits: WavLimits): Promise<Wa
         if (!fmt) throw new MediaError('corrupt', 'Audio data appears before the format description.')
         dataOffset = bodyStart
         dataBytes = len
-        if (bodyEnd > size) throw new MediaError('truncated', 'The file is truncated: the audio data is shorter than its header says. Re-export and upload again.')
+        if (PLACEHOLDER_SIZES.has(len) && size > bodyStart) {
+          // Streaming writers (converters, downloaders) leave a placeholder size: the audio runs to end of file.
+          streamingHeader = true
+          dataBytes = size - bodyStart
+          break
+        }
+        if (bodyEnd > size) {
+          throw new MediaError('truncated', `The file is cut short: its header says ${MB(len)} of audio, but only ${MB(size - bodyStart)} is there. The download or export was probably interrupted. Export or download it again.`)
+        }
       } else if (bodyEnd > size) {
         if (dataOffset >= 0) break // damaged trailing metadata after audio: audio itself is intact
         throw new MediaError('truncated', 'The file is truncated inside a metadata chunk.')
@@ -124,6 +139,9 @@ export async function parseWavFrom(r: ByteReader, limits: WavLimits): Promise<Wa
     if (sampleRate < 8000 || sampleRate > 192000) throw new MediaError('bad_rate', `Sample rate ${sampleRate} Hz is outside the supported 8–192 kHz.`)
     if (blockAlign !== channels * (bits / 8)) throw new MediaError('corrupt', 'The WAV block alignment does not match its channels and bit depth.')
     if (dataBytes === 0) throw new MediaError('empty', 'The WAV file contains no audio.')
+    // A streamed file may stop mid-frame; the playable audio is the whole frames.
+    if (streamingHeader) dataBytes -= dataBytes % blockAlign
+    if (dataBytes === 0) throw new MediaError('empty', 'The WAV file contains no audio.')
     if (dataBytes % blockAlign !== 0) throw new MediaError('partial_frame', 'The audio data ends with an incomplete sample frame. Re-export the file.')
     const frames = dataBytes / blockAlign
     const durationMs = Math.round((1000 * frames) / sampleRate)
@@ -131,6 +149,6 @@ export async function parseWavFrom(r: ByteReader, limits: WavLimits): Promise<Wa
       throw new MediaError('too_long', `The recording is longer than the ${Math.round(limits.maxDurationSeconds / 60)}-minute limit.`)
     }
     void fh
-    return { format: 'wav', codec, sampleRate, channels, bitsPerSample: bits, blockAlign, extensible, dataOffset, dataBytes, frames, durationMs, chunks }
+    return { format: 'wav', codec, sampleRate, channels, bitsPerSample: bits, blockAlign, extensible, dataOffset, dataBytes, frames, durationMs, chunks, streamingHeader }
   }
 }

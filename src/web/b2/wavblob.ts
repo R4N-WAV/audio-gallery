@@ -14,6 +14,7 @@ export function blobReader(b: Blob) {
 export async function validateWavBlob(file: Blob, maxDurationSeconds = 3600, onProgress?: (f: number) => void): Promise<BrowserValidation> {
   const info = await parseWavFrom(blobReader(file), { maxDurationSeconds })
   const warnings: string[] = []
+  if (info.streamingHeader) warnings.push('This WAV was written by a streaming tool (no length in its header). The original is kept exactly as is; its length was taken from the file itself.')
   let peak: number | null = null
   if (info.codec === 'pcm_f32le') {
     peak = 0

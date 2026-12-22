@@ -17,7 +17,7 @@ function tone({ name, rate, channels, codec, seconds = 4, freq = 997, volume = 1
 }
 
 /** Build a RIFF/WAVE by hand: fmt (optionally extensible), extra chunks, data. */
-export function craftWav({ rate = 48000, channels = 2, bits = 24, tag = 1, extensible = false, data, pre = [], post = [] }) {
+export function craftWav({ rate = 48000, channels = 2, bits = 24, tag = 1, extensible = false, data, pre = [], post = [], dataSize }) {
   const blockAlign = channels * bits / 8
   let fmt
   if (extensible) {
@@ -33,7 +33,7 @@ export function craftWav({ rate = 48000, channels = 2, bits = 24, tag = 1, exten
     fmt.writeUInt32LE(rate * blockAlign, 8); fmt.writeUInt16LE(blockAlign, 12); fmt.writeUInt16LE(bits, 14)
   }
   const chunk = (id, body) => {
-    const h = Buffer.alloc(8); h.write(id, 0, 'latin1'); h.writeUInt32LE(body.length, 4)
+    const h = Buffer.alloc(8); h.write(id, 0, 'latin1'); h.writeUInt32LE(id === 'data' && dataSize !== undefined ? dataSize : body.length, 4)
     return Buffer.concat([h, body, body.length & 1 ? Buffer.alloc(1) : Buffer.alloc(0)])
   }
   const body = Buffer.concat([chunk('fmt ', fmt), ...pre.map(([id, b]) => chunk(id, b)), chunk('data', data), ...post.map(([id, b]) => chunk(id, b))])
@@ -82,6 +82,9 @@ export function makeFixtures() {
   fs.writeFileSync(f('empty.wav'), Buffer.alloc(0))
   fs.writeFileSync(f('not-audio.wav'), Buffer.from('This is a text file that only pretends to be a WAV.\n'.repeat(50)))
   fs.writeFileSync(f('zero-data.wav'), craftWav({ rate: 48000, channels: 2, bits: 16, data: Buffer.alloc(0) }))
+  // Streaming writers: placeholder data size (0xFFFFFFFF / 0) with the audio running to end of file, last frame cut.
+  fs.writeFileSync(f('streaming-ffff.wav'), craftWav({ rate: 48000, channels: 2, bits: 16, data: Buffer.concat([Buffer.alloc(48000 * 4 * 2, 1), Buffer.alloc(2)]), dataSize: 0xffffffff }))
+  fs.writeFileSync(f('streaming-zero.wav'), craftWav({ rate: 44100, channels: 1, bits: 16, data: Buffer.alloc(44100 * 2, 2), dataSize: 0 }))
   fs.writeFileSync(f('partial-frame.wav'), craftWav({ rate: 48000, channels: 2, bits: 24, data: Buffer.alloc(6 * 1000 + 4) }))
   return FIXTURE_DIR
 }
