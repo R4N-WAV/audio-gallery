@@ -51,6 +51,13 @@ let p: Page
 test.beforeAll(async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 393, height: 660 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
   p = await ctx.newPage()
+  // Record what the page asks the lock screen and headset buttons to do.
+  await p.addInitScript(() => {
+    const w = window as unknown as { __actions: Record<string, boolean> }
+    w.__actions = {}
+    const orig = MediaSession.prototype.setActionHandler
+    MediaSession.prototype.setActionHandler = function (a, h) { w.__actions[a] = !!h; return orig.call(this, a, h) }
+  })
 })
 test.afterAll(async () => { await p.context().close() })
 
@@ -151,4 +158,52 @@ test('the view follows when a file ends, survives a resize, and closes without s
   await expect(viewer(p)).toHaveCount(0)
   expect((await audio(p)).paused).toBe(false)
   await expect(p.getByRole('button', { name: 'Pause Swipe C', exact: true }).first()).toBeVisible()
+})
+
+const system = (what: 'play' | 'pause') => p.evaluate((w) => (window as unknown as { __agAudio: HTMLAudioElement }).__agAudio[w](), what)
+
+test('lock screen and headset play/pause are left to the browser, so they work while the page is asleep', async () => {
+  // A page handler would swallow the button press whenever iOS has suspended the page.
+  const actions = await p.evaluate(() => (window as unknown as { __actions: Record<string, boolean> }).__actions)
+  expect(actions.play ?? false).toBe(false)
+  expect(actions.pause ?? false).toBe(false)
+  expect(actions.previoustrack).toBe(true)
+  // Skip buttons would replace next/previous on the iPhone lock screen.
+  expect(actions.seekforward ?? false).toBe(false)
+  expect(await p.evaluate(async () => {
+    const src = navigator.mediaSession.metadata?.artwork[0]?.src
+    return src ? (await fetch(src)).headers.get('content-type') : null
+  })).toBe('image/png')
+})
+
+test('the screen follows play and pause that come from the system', async () => {
+  const row = (verb: string) => p.locator('.transport').getByRole('button', { name: `${verb} Swipe C`, exact: true })
+  await expect(row('Pause')).toBeVisible()
+  await system('pause')
+  await expect(row('Play')).toBeVisible()
+  await system('play')
+  await expect(row('Pause')).toBeVisible()
+})
+
+test('after hours of pause the phone buttons still count and playback resumes in place', async () => {
+  const row = (verb: string) => p.locator('.transport').getByRole('button', { name: `${verb} Swipe C`, exact: true })
+  const el = <T,>(fn: (a: HTMLAudioElement) => T) => p.evaluate(`(${fn.toString()})(window.__agAudio)`) as Promise<T>
+  await el((a) => { a.currentTime = 20 })
+  await expect.poll(async () => (await audio(p)).t).toBeGreaterThan(20.1)
+  await p.evaluate(() => { const real = Date.now; Date.now = () => real() + 5.5 * 3600_000 })
+  await system('pause')
+  await expect(row('Play')).toBeVisible()
+  const old = await el((a) => a.currentSrc)
+  await row('Play').tap()
+  await expect.poll(async () => (await audio(p)).t).toBeGreaterThan(20.1)
+  expect(await el((a) => a.currentSrc)).not.toBe(old) // the ageing signed link was replaced
+  expect((await audio(p)).t).toBeLessThan(26)
+  await expect(row('Pause')).toBeVisible()
+})
+
+test('a connection that died during the pause is reopened by itself', async () => {
+  const at = (await audio(p)).t
+  await p.evaluate(() => { const a = (window as unknown as { __agAudio: HTMLAudioElement }).__agAudio; a.dispatchEvent(new Event('error')) })
+  await expect.poll(async () => { const a = await audio(p); return !a.paused && a.t >= at }).toBe(true)
+  await expect(p.locator('.transport').getByRole('button', { name: 'Pause Swipe C', exact: true })).toBeVisible()
 })

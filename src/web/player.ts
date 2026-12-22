@@ -38,11 +38,19 @@ export const media = audio
 export const getPlayer = () => state
 export function usePlayer(): PlayerState { return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => state) }
 
-const expectedSrc = () => (state.revisionId ? new URL(backend().listenUrl(state.revisionId), location.href).href : '')
+const urlFor = (revId: string) => new URL(backend().listenUrl(revId), location.href).href
+/** What the element was last given. Signed links rotate, so never compare events with a fresh one. */
+let loadedUrl = ''
+function load(revId: string) { sourceGeneration++; loadedUrl = urlFor(revId); audio.src = loadedUrl }
 
 function doPlay() {
   const op = ++operationGeneration
   set({ desiredPlaying: true, message: null })
+  // After hours of pause the signed link has rotated: continue from the same place on the new one.
+  if (state.revisionId && urlFor(state.revisionId) !== loadedUrl) {
+    pendingSeek = audio.ended ? 0 : lastPosition
+    load(state.revisionId)
+  }
   const p = audio.play()
   p.then(() => { if (op === operationGeneration) set({ actual: audio.paused ? state.actual : 'playing' }) }).catch((e: DOMException) => {
     if (op !== operationGeneration) return
@@ -56,10 +64,10 @@ export function playTrack(t: TrackSummary, queueIds: string[]) {
   if (!backend().playable(t)) return
   operationGeneration++
   audio.pause()
-  sourceGeneration++
   pendingSeek = null
   lastPosition = 0
-  audio.src = backend().listenUrl(t.currentRev)
+  claimPlayback()
+  load(t.currentRev)
   set({ trackId: t.id, revisionId: t.currentRev, title: t.title, actual: 'loading', duration: t.durationMs ? t.durationMs / 1000 : NaN,
     queueIds, cursor: queueIds.indexOf(t.id) })
   doPlay()
@@ -78,8 +86,7 @@ export function pause() { operationGeneration++; set({ desiredPlaying: false });
 export function retry() {
   if (!state.revisionId) return
   const pos = lastPosition
-  sourceGeneration++
-  audio.src = backend().listenUrl(state.revisionId)
+  load(state.revisionId)
   pendingSeek = pos
   set({ actual: 'loading' })
   doPlay()
@@ -126,35 +133,55 @@ export function setGenericLockScreen(on: boolean) {
   set({ genericLockScreen: on }); updateSession()
 }
 
+/** Safari: mark this page as a music player, so iOS keeps its place on the lock screen while paused. */
+function claimPlayback() {
+  const s = (navigator as { audioSession?: { type: string } }).audioSession
+  try { if (s && s.type !== 'playback') s.type = 'playback' } catch { /* unsupported */ }
+}
+
+/**
+ * Lock screen, headset and car controls. Play and pause deliberately have no handler: the browser
+ * then drives the element itself. With a handler, WebKit runs page code instead, and drops the
+ * button press when iOS has suspended the page. The element's own events keep the screen in step.
+ */
 function updateSession() {
   const ms = navigator.mediaSession
   if (!ms) return
   try {
-    ms.metadata = new MediaMetadata({ title: state.genericLockScreen ? 'Audio Gallery' : state.title, artist: state.genericLockScreen ? '' : getGallery().data?.appName ?? '' })
+    ms.metadata = new MediaMetadata({ title: state.genericLockScreen ? 'Audio Gallery' : state.title, artist: state.genericLockScreen ? '' : getGallery().data?.appName ?? '',
+      artwork: [{ src: new URL(`${import.meta.env.BASE_URL}artwork.png`, location.href).href, sizes: '512x512', type: 'image/png' }] })
+    const single = state.queueIds.length < 2
     const handlers: [MediaSessionAction, MediaSessionActionHandler | null][] = [
-      ['play', () => doPlay()], ['pause', () => pause()],
       ['previoustrack', state.cursor > 0 ? () => previous() : null],
       ['nexttrack', state.cursor >= 0 && state.cursor < state.queueIds.length - 1 ? () => next() : null],
       ['seekto', (d) => { if (d.seekTime != null) seek(d.seekTime) }],
-      ['seekbackward', (d) => seek(audio.currentTime - (d.seekOffset ?? 10))],
-      ['seekforward', (d) => seek(audio.currentTime + (d.seekOffset ?? 10))],
+      // iOS shows skip buttons in place of next/previous, so offer them only for a single recording.
+      ['seekbackward', single ? (d) => seek(audio.currentTime - (d.seekOffset ?? 10)) : null],
+      ['seekforward', single ? (d) => seek(audio.currentTime + (d.seekOffset ?? 10)) : null],
     ]
     for (const [a, h] of handlers) { try { ms.setActionHandler(a, h) } catch { /* unsupported action */ } }
   } catch { /* MediaSession unavailable */ }
 }
 
-function current(gen: number) { return gen === sourceGeneration && audio.currentSrc === expectedSrc() }
+function current(gen: number) { return gen === sourceGeneration && audio.currentSrc === loadedUrl }
 function on(ev: string, fn: () => void) { audio.addEventListener(ev, () => { if (current(sourceGeneration)) fn() }) }
 
 on('loadedmetadata', () => {
   set({ duration: audio.duration })
   if (pendingSeek != null) { audio.currentTime = Math.min(pendingSeek, audio.duration || pendingSeek); pendingSeek = null }
 })
-on('playing', () => set({ actual: 'playing', message: null }))
-on('pause', () => { if (!audio.ended) set({ actual: 'paused' }) })
+// Play and pause may come from the lock screen, a headset, a phone call or another app.
+on('play', () => { if (!audio.paused) set({ desiredPlaying: true }) })
+on('playing', () => { set({ desiredPlaying: true, actual: 'playing', message: null }); updateSession() })
+on('pause', () => { if (audio.paused && !audio.ended) set({ desiredPlaying: false, actual: 'paused' }) })
 on('waiting', () => { if (state.desiredPlaying) set({ actual: 'waiting' }) })
 on('seeking', () => set({ actual: 'seeking' }))
 on('seeked', () => set({ actual: audio.paused ? 'paused' : 'playing' }))
 on('timeupdate', () => { lastPosition = audio.currentTime })
 on('ended', () => { set({ actual: 'ended', desiredPlaying: false }); if (!advance(1)) set({ message: null }) })
-on('error', () => set({ actual: 'error', desiredPlaying: false, message: navigator.onLine ? 'This recording could not be loaded. Tap to retry.' : 'Offline. Tap to retry when connected.' }))
+let lastRecovery = -Infinity
+on('error', () => {
+  // A connection that died while paused surfaces on resume: reopen it once before saying anything.
+  if (state.desiredPlaying && navigator.onLine && performance.now() - lastRecovery > 30_000) { lastRecovery = performance.now(); retry(); return }
+  set({ actual: 'error', desiredPlaying: false, message: navigator.onLine ? 'This recording could not be loaded. Tap to retry.' : 'Offline. Tap to retry when connected.' })
+})
