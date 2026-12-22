@@ -30,7 +30,7 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   await d.getByLabel('Gallery password').fill('short')
   await d.getByLabel('Type it again').fill('short')
   await d.getByRole('button', { name: 'Save password' }).click()
-  await expect(d.getByRole('alert')).toContainText('at least 12')
+  await expect(d.getByRole('alert')).toContainText('at least 8')
   await d.getByLabel('Gallery password').fill('keep the second harmony')
   await d.getByLabel('Type it again').fill('keep the second harmony')
   await d.getByRole('button', { name: 'Save password' }).click()

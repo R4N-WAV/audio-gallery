@@ -34,10 +34,13 @@ describe('password vault', () => {
     expect(JSON.parse(u.searchParams.get('value')!)).toEqual(v)
     expect(u.href).not.toContain(cfg.appKey)
   })
-  it('requires a long password', () => {
-    expect(passwordProblem('short')).toMatch(/at least 12/)
+  it('requires 8 characters and refuses the obvious ones', () => {
+    expect(passwordProblem('short')).toMatch(/at least 8/)
     expect(passwordProblem('aaaaaaaaaaaaaaa')).toMatch(/easy to guess/)
     expect(passwordProblem('keep the second harmony')).toBeNull()
+    expect(passwordProblem('harmon7')).toMatch(/at least 8/)
+    expect(passwordProblem('harmony7')).toBeNull()
+    for (const p of ['12345678', '22121998', 'password1']) expect(passwordProblem(p)).toMatch(/easy to guess/)
   })
   it('defaults to 600 000 iterations', async () => {
     expect((await sealVault(cfg, 'keep the second harmony')).iterations).toBe(600_000)

@@ -7,14 +7,14 @@ import type { StorageConfig } from './config'
 
 export interface Vault { v: 1; kdf: 'PBKDF2-SHA256'; iterations: number; salt: string; iv: string; data: string }
 
-export const MIN_PASSWORD = 12
+export const MIN_PASSWORD = 8
 const ITERATIONS = 600_000
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u))
 const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
 
 export function passwordProblem(p: string): string | null {
   if ([...p].length < MIN_PASSWORD) return `Use at least ${MIN_PASSWORD} characters. A short sentence you will remember works well.`
-  if (/^(.)\1+$/.test(p) || /^(?:0123456789|1234567890|password)/i.test(p)) return 'That password is too easy to guess.'
+  if (/^(.)\1+$/.test(p) || /^(?:\d+$|password)/i.test(p)) return 'That password is too easy to guess.'
   return null
 }
 
