@@ -5,6 +5,7 @@ import { ACCEPT_ATTRIBUTE } from '../shared/text'
 import { refresh, resetEtag, retryNow, useGallery } from './store'
 import { backend } from './backend'
 import type { B2Backend } from './b2/backend'
+import { vaultMissing } from './b2/vault'
 import { ConnectScreen } from './components/ConnectScreen'
 import { DevicesSheet } from './components/DevicesSheet'
 import { DeleteSheet } from './components/DeleteSheet'
@@ -26,7 +27,7 @@ type SheetState =
   | { kind: 'comments'; trackId: string }
   | { kind: 'edit'; trackId: string }
   | { kind: 'filters' }
-  | { kind: 'devices' }
+  | { kind: 'devices'; setPassword?: boolean }
   | { kind: 'delete'; trackId: string }
   | null
 
@@ -142,7 +143,16 @@ export function App() {
     return () => { window.removeEventListener('keydown', reset); window.removeEventListener('dragover', prevent); window.removeEventListener('drop', prevent) }
   }, [])
 
-  useEffect(() => { schedule() }, [g.load, sheet, all.length])
+  // Until the password sign-in is published, this browser is the only way in. Checked again whenever a sheet closes.
+  const [noSignIn, setNoSignIn] = useState(false)
+  useEffect(() => {
+    if (backend().kind !== 'b2' || g.load !== 'ready' || sheet) return
+    let stale = false
+    void vaultMissing().then((m) => { if (!stale) setNoSignIn(m) })
+    return () => { stale = true }
+  }, [g.load, sheet])
+
+  useEffect(() => { schedule() }, [g.load, sheet, all.length, noSignIn])
 
   const sheetTrack = sheet && 'trackId' in sheet ? g.byId.get(sheet.trackId) ?? null : null
   const count = all.length
@@ -167,6 +177,12 @@ export function App() {
           onFilters={(el) => { invoker.current = el; setSheet({ kind: 'filters' }) }} />}
         {g.offline && <p className="offline" role="status">Offline. Showing the last loaded list. <button type="button" className="link" onClick={retryNow}>Retry</button></p>}
         {notice && <p className="notice" role="status">{notice} <button type="button" className="link" onClick={() => setNotice(null)}>OK</button></p>}
+        {noSignIn && g.load === 'ready' && (
+          <div className="notice">
+            <p>Other devices can’t sign in yet. Set a password once, and any phone or computer can open your gallery with it.</p>
+            <button type="button" className="btn small" onClick={(e) => { invoker.current = e.currentTarget; setSheet({ kind: 'devices', setPassword: true }) }}>Set a password</button>
+          </div>
+        )}
         {g.load !== 'connect' && <TransferTray onChooseFiles={() => pickerRef.current?.click()} />}
 
         <main className="list-area">
@@ -246,7 +262,7 @@ export function App() {
         }} />
       )}
       {sheet?.kind === 'devices' && (
-        <DevicesSheet onClose={closeSheet} onDisconnect={() => { (backend() as B2Backend).disconnect(); setSheet(null); resetEtag(); retryNow() }} />
+        <DevicesSheet setPassword={sheet.setPassword} onClose={closeSheet} onDisconnect={() => { (backend() as B2Backend).disconnect(); setSheet(null); resetEtag(); retryNow() }} />
       )}
       {sheet?.kind === 'filters' && (
         <FilterSheet filters={filters} onChange={setFilters} onClose={closeSheet} resultCount={results.length} formats={formats.length ? formats : ['wav']}

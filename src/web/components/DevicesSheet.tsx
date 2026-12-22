@@ -5,9 +5,9 @@ import { Icon } from './Glyph'
 import { PasswordSetup } from './PasswordSetup'
 
 /** How other devices sign in, changing the password, and disconnecting this device. */
-export function DevicesSheet({ onClose, onDisconnect }: { onClose: () => void; onDisconnect: () => void }) {
+export function DevicesSheet({ onClose, onDisconnect, setPassword = false }: { onClose: () => void; onDisconnect: () => void; setPassword?: boolean }) {
   const cfg = loadConfig()
-  const [changing, setChanging] = useState(false)
+  const [changing, setChanging] = useState(setPassword)
   const [confirm, setConfirm] = useState(false)
   const site = `${location.host}${location.pathname}`.replace(/\/$/, '')
   return (

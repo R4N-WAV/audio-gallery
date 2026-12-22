@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { isVault, openVault, passwordProblem, sealVault } from '../../src/web/b2/vault.js'
+import { describe, expect, it, vi } from 'vitest'
+import { isVault, openVault, passwordProblem, githubPublishUrl, sealVault } from '../../src/web/b2/vault.js'
 
 const cfg = { endpoint: 's3.eu-central-003.backblazeb2.com', bucket: 'my-gallery', keyId: '0051234567890abcdef0000001', appKey: 'K005abcdefghijklmnopqrstuvwxyz012' }
 
@@ -23,6 +23,16 @@ describe('password vault', () => {
   it('uses fresh salt and nonce every time', async () => {
     const a = await sealVault(cfg, 'harmony on the night bus', 100_000), b = await sealVault(cfg, 'harmony on the night bus', 100_000)
     expect(a.salt).not.toBe(b.salt); expect(a.iv).not.toBe(b.iv); expect(a.data).not.toBe(b.data)
+  })
+  it('fills in the GitHub page completely, so nothing but the commit is left to do', async () => {
+    const v = await sealVault(cfg, 'harmony on the night bus', 100_000)
+    vi.stubGlobal('location', { hostname: 'r4n-wav.github.io', pathname: '/audio-gallery/' })
+    const u = new URL(githubPublishUrl(v)!)
+    vi.unstubAllGlobals()
+    expect(u.origin + u.pathname).toBe('https://github.com/r4n-wav/audio-gallery/new/gh-pages')
+    expect(u.searchParams.get('filename')).toBe('vault.json')
+    expect(JSON.parse(u.searchParams.get('value')!)).toEqual(v)
+    expect(u.href).not.toContain(cfg.appKey)
   })
   it('requires a long password', () => {
     expect(passwordProblem('short')).toMatch(/at least 12/)

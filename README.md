@@ -26,7 +26,7 @@ The browser is only a client. The server owns every file, note and date. There a
 2. Bucket Settings → **CORS rules** → *Share everything in this bucket with one origin* → `https://r4n-wav.github.io` (S3-compatible API).
 3. Application Keys → **Add a New Application Key**, restricted to that bucket, Read and Write. Copy the `keyID` and `applicationKey` (shown once).
 4. Open the gallery on the desktop, enter endpoint, bucket, keyID and applicationKey, and press **Connect**.
-5. **Choose a gallery password.** A GitHub page opens with the encrypted sign-in file filled in; press **Commit changes**.
+5. **Choose a gallery password.** Press **Open GitHub** (the encrypted sign-in file is already filled in), then **Commit changes**. The gallery confirms when it is live, and shows a reminder until then.
 6. Phone and any other device: open the site and **sign in with the password**.
 
 The storage key is encrypted in the browser (PBKDF2-SHA256, 600 000 iterations → AES-256-GCM) and only the ciphertext (`vault.json`) is published next to the site. The password is what protects the recordings: it must be at least 12 characters, and a short sentence is ideal. Change it any time from Filters → Display → Devices and sign-in. `scripts/deploy-pages.sh` republishes the site while keeping `vault.json`. B2's free tier covers 10 GB of storage; the app polls sparingly to stay within the free daily request allowance.

@@ -57,6 +57,11 @@ export async function fetchVault(): Promise<Vault | null> {
   } catch { return null }
 }
 
+/** True only when the site certainly has no sign-in yet; a network failure is not an answer. */
+export async function vaultMissing(): Promise<boolean> {
+  try { return (await fetch(`${vaultUrl()}?t=${Date.now()}`, { cache: 'no-store' })).status === 404 } catch { return false }
+}
+
 /**
  * GitHub's "new file" page prefilled with vault.json on the Pages branch: the owner only presses
  * "Commit changes". Derived from the site address (owner.github.io/repo/).
