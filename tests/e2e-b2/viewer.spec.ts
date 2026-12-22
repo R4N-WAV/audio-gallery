@@ -51,6 +51,8 @@ let p: Page
 test.beforeAll(async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 393, height: 660 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
   p = await ctx.newPage()
+  // These tests cover streaming; playing from the device is covered in speed.spec.ts.
+  await p.route(/\/(originals|listen)\/.*X-Amz-Signature=/, (r) => (r.request().resourceType() === 'fetch' && r.request().method() === 'GET' ? r.abort() : r.fallback()))
   // Record what the page asks the lock screen and headset buttons to do.
   await p.addInitScript(() => {
     const w = window as unknown as { __actions: Record<string, boolean> }

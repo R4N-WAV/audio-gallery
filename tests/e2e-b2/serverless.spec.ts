@@ -76,7 +76,7 @@ test('serverless: connect, upload, sync to a second device, play, seek, comment,
   const seek = p.getByRole('slider', { name: /Seek in/ })
   await seek.evaluate((el: HTMLInputElement) => { el.value = String(Number(el.max) * 0.8); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })) })
   await expect.poll(async () => (await audio(p)).t, { timeout: 15_000 }).toBeGreaterThan(47.5)
-  expect((await audio(p)).src).toContain('X-Amz-Signature=')
+  expect((await audio(p)).src).toMatch(/X-Amz-Signature=|^blob:/)
 
   await p.getByRole('button', { name: 'More options for Bus demo (v3)' }).tap()
   await p.getByRole('button', { name: /^Comments/ }).tap()

@@ -10,7 +10,7 @@ import { ConnectScreen } from './components/ConnectScreen'
 import { DevicesSheet } from './components/DevicesSheet'
 import { DeleteSheet } from './components/DeleteSheet'
 import { addFiles, setAnnouncer } from './upload/controller'
-import { pause, playTrack, toggle, usePlayer } from './player'
+import { pause, playTrack, prepare, toggle, usePlayer } from './player'
 import { useOptical, pressLight, schedule } from './optics'
 import { Toolbar } from './components/Toolbar'
 import { TrackRow } from './components/TrackRow'
@@ -84,6 +84,11 @@ export function App() {
   }, [results, limit])
   const currentOutside = player.trackId && !results.some((t) => t.id === player.trackId) ? g.byId.get(player.trackId) ?? null : null
   const formats = useMemo(() => [...new Set(all.map((t) => t.format))].sort(), [all])
+  // Fetch ahead so the next tap or swipe starts from this device.
+  useEffect(() => {
+    const id = setTimeout(() => prepare(results), 250)
+    return () => clearTimeout(id)
+  }, [results, player.trackId, player.actual])
   const filterCount = activeFilterCount(filters)
   const filtered = query.trim() !== '' || filterCount > 0
 
@@ -152,7 +157,13 @@ export function App() {
     return () => { stale = true }
   }, [g.load, sheet])
 
-  useEffect(() => { schedule() }, [g.load, sheet, all.length, noSignIn])
+  useEffect(() => {
+    if (!connectedNote || g.load !== 'ready') return
+    const id = setTimeout(() => setConnectedNote(false), 6000)
+    return () => clearTimeout(id)
+  }, [connectedNote, g.load])
+
+  useEffect(() => { schedule() }, [g.load, sheet, all.length, noSignIn, connectedNote])
 
   const sheetTrack = sheet && 'trackId' in sheet ? g.byId.get(sheet.trackId) ?? null : null
   const count = all.length

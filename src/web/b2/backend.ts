@@ -1,7 +1,8 @@
 import { get as idbGet, set as idbSet } from 'idb-keyval'
-import type { NoteDto, PatchFields, TrackDetail, TrackSummary } from '../../shared/dto'
+import type { GalleryResponse, NoteDto, PatchFields, TrackDetail, TrackSummary } from '../../shared/dto'
 import { ApiError, uuid } from '../api'
 import type { Backend, GalleryFetch } from '../backend'
+import { forget, forgetAll, type AudioSource } from '../instant'
 import { loadConfig, type StorageConfig } from './config'
 import { S3Client, StorageError } from './s3'
 import {
@@ -13,20 +14,40 @@ const ZONE = 'Europe/Oslo'
 const APP = 'Audio Gallery'
 const SNAPSHOT_EVERY = 200
 
+/** Open the connection to storage before the first tap needs it. */
+function preconnect(cfg: StorageConfig) {
+  const link = document.createElement('link')
+  link.rel = 'preconnect'
+  link.href = `${cfg.scheme ?? 'https'}://${cfg.endpoint}`
+  document.head.append(link)
+}
+
 export class B2Backend implements Backend {
   readonly kind = 'b2' as const
   s3: S3Client | null = null
   state: LibraryState = emptyState()
-  private loaded = false
+  private local: Promise<void> | null = null
   private syncing: Promise<boolean> | null = null
   private urls = new Map<string, { url: string; at: number }>()
   private lastSnapshotSeq = 0
   onEvent: ((e: GalleryEvent) => void) | null = null
 
-  constructor(cfg: StorageConfig | null = loadConfig()) { if (cfg) this.s3 = new S3Client(cfg) }
-  connect(cfg: StorageConfig) { this.s3 = new S3Client(cfg); this.state = emptyState(); this.loaded = false; this.urls.clear() }
-  disconnect() { this.s3 = null; this.state = emptyState(); this.loaded = false; this.urls.clear() }
+  constructor(cfg: StorageConfig | null = loadConfig()) { if (cfg) { this.s3 = new S3Client(cfg); preconnect(cfg) } }
+  connect(cfg: StorageConfig) { this.s3 = new S3Client(cfg); preconnect(cfg); this.state = emptyState(); this.local = null; this.urls.clear() }
+  disconnect() { this.s3 = null; this.state = emptyState(); this.local = null; this.urls.clear(); void forgetAll() }
   private cacheKey() { return `ag.lib.${this.s3!.cfg.endpoint}/${this.s3!.cfg.bucket}` }
+
+  private loadLocal(): Promise<void> {
+    this.local ??= (async () => {
+      try { const raw = await idbGet<string>(this.cacheKey()); if (raw) this.state = deserialize(raw) } catch { /* no cache */ }
+    })()
+    return this.local
+  }
+  async cached(): Promise<GalleryResponse | null> {
+    if (!this.s3) return null
+    await this.loadLocal()
+    return this.state.lastKey ? toGallery(this.state, APP, ZONE) : null
+  }
 
   /** Bring local state up to date: local cache → latest snapshot (fresh devices) → new events. */
   sync(): Promise<boolean> {
@@ -35,9 +56,9 @@ export class B2Backend implements Backend {
   }
   private async doSync(): Promise<boolean> {
     const s3 = this.s3!
-    if (!this.loaded) {
-      this.loaded = true
-      try { const raw = await idbGet<string>(this.cacheKey()); if (raw) this.state = deserialize(raw) } catch { /* no cache */ }
+    const first = !this.local
+    await this.loadLocal()
+    if (first || !this.state.lastKey) {
       if (!this.state.lastKey) {
         const snaps = await s3.list('snapshots/', undefined, 1000)
         const last = snaps.objects[snaps.objects.length - 1]
@@ -121,7 +142,8 @@ export class B2Backend implements Backend {
     const revs = [...this.state.revs.values()].filter((r) => r.trackId === id)
     const files = revs.flatMap((r) => [r.originalKey, ...(r.listenKey ? [r.listenKey] : [])])
     await this.write({ type: 'track.deleted', trackId: id })
-    for (const r of revs) { this.urls.delete(`listen:${r.id}`); this.urls.delete(`original:${r.id}`) }
+    for (const r of revs) { this.urls.delete(`listen:${r.id}`); this.urls.delete(`listen:${r.id}:small`); this.urls.delete(`original:${r.id}`) }
+    void forget(revs.flatMap((r) => [`listen:${r.id}`, `original:${r.id}`]))
     await Promise.all(files.map((k) => this.s3!.delete(k).catch(() => undefined)))
   }
   /** Retry = prepare the listening copy on this device (needs a browser with an AAC encoder). */
@@ -132,7 +154,8 @@ export class B2Backend implements Backend {
   }
 
   private signed(revId: string, kind: 'listen' | 'original'): string {
-    const cacheKey = `${kind}:${revId}`
+    const small = kind === 'listen' && !!this.state.revs.get(revId)?.listenKey
+    const cacheKey = `${kind}:${revId}${small ? ':small' : ''}`
     const hit = this.urls.get(cacheKey)
     if (hit && Date.now() - hit.at < 5 * 3600_000) return hit.url
     const k = revisionKeys(this.state, revId)
@@ -145,6 +168,13 @@ export class B2Backend implements Backend {
   }
   listenUrl(revId: string) { return this.signed(revId, 'listen') }
   originalUrl(revId: string) { return this.signed(revId, 'original') }
+  audioSource(revId: string): AudioSource | null {
+    const r = this.state.revs.get(revId)
+    if (!r || !this.s3) return null
+    const small = r.listenKey !== null
+    return { id: `${small ? 'listen' : 'original'}:${revId}`, url: this.listenUrl(revId), type: small ? 'audio/mp4' : 'audio/wav',
+      bytes: small ? Math.round(r.durationMs / 1000 * (r.channels === 1 ? 16_000 : 32_000)) : r.bytes }
+  }
   /** The original WAV streams with seeking even before the listening copy exists. */
   playable(t: TrackSummary) { return ['ready', 'verified', 'preview_failed'].includes(t.phase) }
 }

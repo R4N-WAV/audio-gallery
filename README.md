@@ -17,7 +17,7 @@ The browser is only a client. The server owns every file, note and date. There a
 | --- | --- | --- |
 | What you run | Nothing. The site is static; recordings live in your own private B2 bucket. | An always-on Linux host + Tailscale on each device |
 | Build | `npm run build:pages` → `dist/pages` (published on the `gh-pages` branch) | `npm run build` (details below) |
-| Listening copy | Made by the uploading browser (AAC via WebCodecs; Chrome/Edge on Windows/macOS). Until then the original WAV streams. | Made by the server's FFmpeg worker |
+| Listening copy | Made by the uploading browser (its own AAC encoder, or a bundled WebAssembly one). Until then the original WAV streams. | Made by the server's FFmpeg worker |
 | Sync | Append-only change log in the bucket; devices poll every 60 s and on focus | Server database |
 
 ### Serverless setup (one time)
@@ -30,6 +30,8 @@ The browser is only a client. The server owns every file, note and date. There a
 6. Phone and any other device: open the site and **sign in with the password**.
 
 The storage key is encrypted in the browser (PBKDF2-SHA256, 600 000 iterations → AES-256-GCM) and only the ciphertext (`vault.json`) is published next to the site. The password is what protects the recordings: it must be at least 8 characters, and a short sentence is ideal. Change it any time from Filters → Display → Devices and sign-in. `scripts/deploy-pages.sh` republishes the site while keeping `vault.json`. B2's free tier covers 10 GB of storage; the app polls sparingly to stay within the free daily request allowance.
+
+For instant playback, each signed-in browser keeps recently listed and upcoming recordings on the device (up to 400 MB, oldest removed first). Signing out deletes them.
 
 Test the serverless build locally against an in-memory S3 stand-in that verifies every signature: `npm run test:e2e:b2`.
 

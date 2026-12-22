@@ -20,7 +20,9 @@ if (import.meta.env.VITE_STORAGE === 'b2') {
   }
   setBackend(b2)
   // A capable desktop quietly finishes listening copies other devices could not make.
-  const finish = () => { if (b2.s3 && document.visibilityState === 'visible') void resumePendingListening(b2).then(() => refresh()).catch(() => undefined) }
+  // Phones leave this to a computer: it downloads whole originals.
+  const phone = matchMedia('(pointer: coarse)').matches
+  const finish = () => { if (!phone && b2.s3 && document.visibilityState === 'visible') void resumePendingListening(b2).then(() => refresh()).catch(() => undefined) }
   setTimeout(finish, 4000); setInterval(finish, 120_000)
 }
 startPolling(isBusy)

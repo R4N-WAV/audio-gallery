@@ -8,7 +8,7 @@ import react from '@vitejs/plugin-react'
 function staticCsp(): Plugin {
   const storage = ['https://*.backblazeb2.com', ...(process.env.VITE_S3_TEST_ORIGIN ? [process.env.VITE_S3_TEST_ORIGIN] : [])].join(' ')
   const csp = [
-    "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self' data:",
+    "default-src 'none'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self'", "img-src 'self' data:",
     `media-src 'self' blob: ${storage}`, `connect-src 'self' ${storage}`, "worker-src 'self' blob:", "font-src 'self'",
     "manifest-src 'self'", "base-uri 'none'", "form-action 'none'", "object-src 'none'",
   ].join('; ')

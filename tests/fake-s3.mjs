@@ -10,7 +10,7 @@ const sha = (s) => crypto.createHash('sha256').update(s).digest('hex')
 export function startFakeS3({ port = 0, bucket, keyId, secret, region = 'us-east-1' }) {
   const objects = new Map() // key -> { body: Buffer, type }
   const uploads = new Map() // uploadId -> { key, type, parts: Map<n, Buffer> }
-  const stats = { requests: 0, badSignatures: 0 }
+  const stats = { requests: 0, badSignatures: 0, delayMs: 0 } // delayMs imitates distance to real storage
 
   function verify(req, url) {
     const q = [...url.searchParams.entries()]
@@ -59,6 +59,7 @@ export function startFakeS3({ port = 0, bucket, keyId, secret, region = 'us-east
     const url = new URL(req.url, `http://${req.headers.host}`)
     const chunks = []; for await (const c of req) chunks.push(c)
     const body = Buffer.concat(chunks)
+    if (stats.delayMs) await new Promise((r) => setTimeout(r, stats.delayMs))
     if (!verify(req, url)) { stats.badSignatures++; return err(res, 403, 'SignatureDoesNotMatch') }
     const parts = url.pathname.split('/').slice(1)
     if (decodeURIComponent(parts[0]) !== bucket) return err(res, 404, 'NoSuchBucket')

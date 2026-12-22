@@ -1,10 +1,10 @@
-/** 22×26 folded-page outline with a small waveform stroke. Present in every state. */
+/** 20×26 folded-page outline with a small waveform stroke. Present in every state. */
 export function Glyph({ state, className = '' }: { state?: 'idle' | 'current' | 'pending' | 'failed'; className?: string }) {
   return (
-    <svg className={`glyph glyph-${state ?? 'idle'} ${className}`} width="22" height="26" viewBox="0 0 22 26" aria-hidden="true" focusable="false">
+    <svg className={`glyph glyph-${state ?? 'idle'} ${className}`} width="20" height="26" viewBox="0 0 20 26" aria-hidden="true" focusable="false">
       <path d="M3.5 1.5h10l5 5v16a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-19a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
       <path d="M13.5 1.5v5h5" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round" />
-      <path d="M5.5 16.5h1.6l1.2-3.2 1.7 6 1.6-8.3 1.5 7 1.2-2.6h2.2" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M4.5 16.5h1.6l1.2-3.2 1.7 6 1.6-8.3 1.5 7 1.2-2.6h2.2" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

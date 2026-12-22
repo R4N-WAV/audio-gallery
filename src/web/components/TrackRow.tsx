@@ -8,9 +8,9 @@ import { backend } from '../backend'
 export function statusLine(t: TrackSummary): string | null {
   switch (t.phase) {
     case 'received': return t.errorMessage ? 'Couldn’t check the audio — open Edit file to retry' : 'Checking audio'
-    case 'verified': return backend().kind === 'b2' ? 'Preparing listening copy · plays the original' : 'Preparing listening copy'
+    case 'verified': return backend().kind === 'b2' ? null : 'Preparing listening copy'
     case 'encoding': return 'Preparing listening copy'
-    case 'preview_failed': return backend().kind === 'b2' ? 'Original' : 'Listening copy failed — original is safe'
+    case 'preview_failed': return backend().kind === 'b2' ? null : 'Listening copy failed — original is safe'
     default: break
   }
   if (t.candidate) {

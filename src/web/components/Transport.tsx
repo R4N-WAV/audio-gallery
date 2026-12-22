@@ -40,7 +40,7 @@ export function Transport({ zone }: { zone: string }) {
       <div className="transport-top">
         <div className="transport-text">
           <button type="button" className="transport-title" aria-label={`Enlarge player, ${title}`} aria-haspopup="dialog" onClick={() => setEnlarged(true)}>{title}</button>
-          <p className="transport-sub" aria-live="polite">
+          <p className={`transport-sub${busy ? ' is-busy' : ''}`} aria-live="polite">
             {newer ? (
               <button type="button" className="link new-version" onClick={playNewVersion}>New version available, play from start</button>
             ) : (status ?? p.message ?? '')}

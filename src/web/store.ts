@@ -66,6 +66,10 @@ export function startPolling(busy: () => boolean) {
   window.addEventListener('focus', now)
   window.addEventListener('pageshow', now)
   window.addEventListener('online', now)
+  // Show the list this device already has at once; the network answer follows.
+  void (backend().cached?.() ?? Promise.resolve(null)).catch(() => null).then((data) => {
+    if (data && !state.data) set({ data, byId: new Map(data.tracks.map((t) => [t.id, t])), load: 'ready' })
+  })
   void refresh()
 }
 

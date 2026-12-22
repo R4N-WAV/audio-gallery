@@ -1,8 +1,7 @@
 /**
  * Listening copy made in the browser: AAC-LC in MP4 (faststart), 256 kb/s stereo / 128 kb/s mono,
- * 44.1/48 kHz kept, higher rates to 48 kHz. Uses the platform encoder through WebCodecs, so it works
- * where the browser ships AAC encoding (Chrome/Edge on Windows and macOS, Safari); elsewhere the
- * original stays playable and another device can prepare the copy later.
+ * 44.1/48 kHz kept, higher rates to 48 kHz. Uses the platform encoder through WebCodecs where the
+ * browser ships AAC encoding, and a bundled WebAssembly encoder (loaded only when needed) elsewhere.
  */
 import type { WavInfo } from '../../shared/wavparse'
 
@@ -13,10 +12,12 @@ export function listenRate(rate: number): number {
 }
 
 export async function canMakeListeningCopy(info: Pick<WavInfo, 'channels' | 'sampleRate'>): Promise<boolean> {
-  if (typeof AudioEncoder === 'undefined') return false
   try {
     const { canEncodeAudio } = await import('mediabunny')
-    return await canEncodeAudio('aac', { numberOfChannels: info.channels, sampleRate: listenRate(info.sampleRate), bitrate: info.channels === 1 ? 128_000 : 256_000 })
+    const can = () => canEncodeAudio('aac', { numberOfChannels: info.channels, sampleRate: listenRate(info.sampleRate), bitrate: info.channels === 1 ? 128_000 : 256_000 })
+    if (await can().catch(() => false)) return true
+    ;(await import('@mediabunny/aac-encoder')).registerAacEncoder()
+    return await can()
   } catch { return false }
 }
 

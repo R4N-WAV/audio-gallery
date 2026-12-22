@@ -1,4 +1,5 @@
 import type { GalleryResponse, NoteDto, NotesPage, PatchFields, TrackDetail, TrackSummary } from '../shared/dto'
+import type { AudioSource } from './instant'
 import { api, listenUrl as serverListen, originalUrl as serverOriginal } from './api'
 
 export type GalleryFetch = { status: 'not-modified' } | { status: 'ok'; data: GalleryResponse; etag: string | null } | { status: 'connect' }
@@ -17,6 +18,10 @@ export interface Backend {
   /** Synchronous so a tap can assign it and call play() at once. Stable per revision within a session. */
   listenUrl(revId: string): string
   originalUrl(revId: string): string
+  /** What to keep on this device for instant playback. Absent where recordings are only streamed. */
+  audioSource?(revId: string): AudioSource | null
+  /** The list as this device last saw it, before any network answer. */
+  cached?(): Promise<GalleryResponse | null>
   /** Delete a track with all its versions and comments. Absent where the backend doesn't offer it. */
   deleteTrack?(id: string): Promise<void>
   /** Whether a row may start playback (B2 can stream the original while the listening copy is pending). */

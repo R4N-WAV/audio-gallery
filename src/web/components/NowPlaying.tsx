@@ -20,7 +20,6 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
   const { byId } = useGallery()
   const dialogRef = useRef<HTMLDialogElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const activeRef = useRef<HTMLButtonElement>(null)
 
   const slides = useMemo(() => {
     const list = p.queueIds.map((id) => byId.get(id)).filter((t): t is TrackSummary => !!t && backend().playable(t))
@@ -64,7 +63,7 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
     const d = dialogRef.current!
     if (!d.open) d.showModal()
     document.documentElement.classList.add('modal-open')
-    activeRef.current?.focus({ preventScroll: true })
+    d.focus({ preventScroll: true }) // the dialog itself: Space and arrows work without a frame around the screen
     return () => {
       clearTimeout(timer.current)
       document.documentElement.classList.remove('modal-open')
@@ -98,10 +97,11 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
   const status = p.actual === 'blocked' ? 'Tap to play' : busy ? 'Loading…' : p.message ?? ''
 
   return (
-    <dialog ref={dialogRef} className="now-playing" aria-label="Now playing"
+    <dialog ref={dialogRef} className="now-playing" tabIndex={-1} aria-label="Now playing"
       onClick={(e) => e.stopPropagation()}
       onCancel={(e) => { e.preventDefault(); onClose() }}
       onKeyDown={(e) => {
+        if (e.key === ' ' && e.target === dialogRef.current) { e.preventDefault(); toggle(); return }
         if ((e.target as Element).closest('input') || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return
         e.preventDefault()
         const t = slides[active + (e.key === 'ArrowDown' ? 1 : -1)]
@@ -116,7 +116,7 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
           return (
             <section key={t.id} className={`np-slide${isActive ? ' is-active' : ''}`} inert={!isActive}>
               {Math.abs(i - active) <= 2 && <>
-                <button ref={isActive ? activeRef : undefined} type="button" className="np-hit" aria-label={`${isActive && isPlaying ? 'Pause' : 'Play'} ${t.title}`} onClick={toggle}>
+                <button type="button" className="np-hit" aria-label={`${isActive && isPlaying ? 'Pause' : 'Play'} ${t.title}`} onClick={toggle}>
                   <Glyph className="np-glyph" />
                   {isActive && !isPlaying && <span className="np-sign"><Icon name={stopped ? 'play' : 'pause'} size={48} /></span>}
                   <span className="np-text">
@@ -131,10 +131,10 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
       </div>
       <header className="np-head">
         <button type="button" className="np-close surface" aria-label="Close player" onClick={onClose}><Icon name="close" /></button>
+        <p className={`np-status${busy ? ' is-busy' : ''}`} aria-live="polite">{status}</p>
         {slides.length > 1 && active >= 0 && <span className="np-count">{active + 1} of {slides.length}</span>}
       </header>
       <footer className="np-foot">
-        <p className="np-status" aria-live="polite">{status}</p>
         <SeekBar title={p.title} />
         <div className="np-controls">
           <button type="button" className="t-btn press" aria-label="Previous" onPointerDown={pressLight} onClick={previous}><span className="press-visual"><Icon name="prev" size={28} /></span></button>

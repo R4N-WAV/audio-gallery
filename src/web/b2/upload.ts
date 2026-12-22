@@ -65,6 +65,16 @@ export async function uploadOriginal(b: B2Backend, file: File, intent: TransferI
 }
 
 const preparing = new Set<string>()
+/** A failed copy gets one more try per browser, which may have a better encoder than the one that failed. */
+const RETRIED = 'ag.encode.retried'
+function firstRetry(revId: string): boolean {
+  try {
+    const ids = JSON.parse(localStorage.getItem(RETRIED) ?? '[]') as string[]
+    if (ids.includes(revId)) return false
+    localStorage.setItem(RETRIED, JSON.stringify([...ids, revId].slice(-200)))
+    return true
+  } catch { return false }
+}
 export function isPreparing(revId: string) { return preparing.has(revId) }
 export function preparingCount() { return preparing.size }
 
@@ -99,8 +109,10 @@ export async function resumePendingListening(b: B2Backend): Promise<void> {
     if (r.listenKey || preparing.has(r.id)) continue
     const stuck = r.phase === 'verified' && r.createdMs < cutoff
     const noEncoder = r.phase === 'preview_failed' && r.error?.code === 'no_encoder'
-    if (!stuck && !noEncoder) continue
+    const failed = r.phase === 'preview_failed' && r.error?.code === 'encode_failed'
+    if (!stuck && !noEncoder && !failed) continue
     if (!(await canMakeListeningCopy(r))) return
+    if (failed && !firstRetry(r.id)) continue
     try { await prepareListening(b, r.id, null) } catch { /* recorded as failed */ }
   }
 }

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { TrackSummary } from '../shared/dto'
 import { backend } from './backend'
+import { fetchAhead, forget, holdFetching, instantUrl, markInUse, type AudioSource } from './instant'
 import { getGallery } from './store'
 
 export type Actual = 'idle' | 'loading' | 'playing' | 'paused' | 'waiting' | 'seeking' | 'ended' | 'error' | 'blocked'
@@ -41,13 +42,45 @@ export function usePlayer(): PlayerState { return useSyncExternalStore((l) => { 
 const urlFor = (revId: string) => new URL(backend().listenUrl(revId), location.href).href
 /** What the element was last given. Signed links rotate, so never compare events with a fresh one. */
 let loadedUrl = ''
-function load(revId: string) { sourceGeneration++; loadedUrl = urlFor(revId); audio.src = loadedUrl }
+let loadedLink = ''
+/** Set while the element plays a file kept on this device. */
+let loadedLocal: string | null = null
+function load(revId: string) {
+  sourceGeneration++
+  loadedLink = urlFor(revId)
+  const id = backend().audioSource?.(revId)?.id
+  const local = id ? instantUrl(id) : null
+  loadedLocal = local ? id! : null
+  loadedUrl = local ?? loadedLink
+  if (local) markInUse(local); else holdFetching()
+  audio.src = loadedUrl
+}
+
+const coarse = matchMedia('(pointer: coarse)').matches
+const MB = 1024 * 1024
+/** Keep what is likely to be played: the neighbours of the current recording, then the top of the list. */
+export function prepare(top: TrackSummary[]) {
+  const source = (t: TrackSummary | undefined, limit: number): AudioSource[] => {
+    const s = t && backend().playable(t) ? backend().audioSource?.(t.currentRev) : null
+    return s && s.bytes <= limit ? [s] : []
+  }
+  if (!backend().audioSource) return
+  // A stream that is still starting gets the connection to itself.
+  if (state.desiredPlaying && !loadedLocal && state.actual !== 'playing') return
+  const { byId } = getGallery()
+  const near = [1, 2, -1].flatMap((d) => (state.cursor < 0 ? [] : source(byId.get(state.queueIds[state.cursor + d] ?? ''), 60 * MB)))
+  const thrifty = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData === true
+  // Phones may be on mobile data: only small files there, unless next in line.
+  const list = thrifty ? [] : top.slice(0, coarse ? 6 : 10).flatMap((t) => source(t, coarse ? 12 * MB : 60 * MB))
+  const seen = new Set<string>()
+  fetchAhead([...near, ...list].filter((s) => !seen.has(s.id) && seen.add(s.id)), top.slice(0, 20).flatMap((t) => source(t, Infinity)))
+}
 
 function doPlay() {
   const op = ++operationGeneration
   set({ desiredPlaying: true, message: null })
   // After hours of pause the signed link has rotated: continue from the same place on the new one.
-  if (state.revisionId && urlFor(state.revisionId) !== loadedUrl) {
+  if (state.revisionId && !loadedLocal && urlFor(state.revisionId) !== loadedLink) {
     pendingSeek = audio.ended ? 0 : lastPosition
     load(state.revisionId)
   }
@@ -181,6 +214,7 @@ on('timeupdate', () => { lastPosition = audio.currentTime })
 on('ended', () => { set({ actual: 'ended', desiredPlaying: false }); if (!advance(1)) set({ message: null }) })
 let lastRecovery = -Infinity
 on('error', () => {
+  if (loadedLocal) { void forget([loadedLocal]); retry(); return } // unreadable local file: stream it instead
   // A connection that died while paused surfaces on resume: reopen it once before saying anything.
   if (state.desiredPlaying && navigator.onLine && performance.now() - lastRecovery > 30_000) { lastRecovery = performance.now(); retry(); return }
   set({ actual: 'error', desiredPlaying: false, message: navigator.onLine ? 'This recording could not be loaded. Tap to retry.' : 'Offline. Tap to retry when connected.' })
