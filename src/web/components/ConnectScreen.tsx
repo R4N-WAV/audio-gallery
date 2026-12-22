@@ -18,13 +18,22 @@ export function ConnectScreen({ onConnected }: { onConnected: (c: StorageConfig)
 
   useEffect(() => { void fetchVault().then((v) => { setVault(v); setStage(v ? 'signin' : 'setup') }) }, [])
 
+  /** Read and write test: catches CORS rules that allow downloads but block uploads from this site. */
   async function check(c: StorageConfig): Promise<boolean> {
-    try { await new S3Client(c).list('events/', undefined, 1); return true } catch (e) {
+    const s3 = new S3Client(c)
+    try { await s3.list('events/', undefined, 1) } catch (e) {
       setError(e instanceof StorageError && e.status === 0
         ? 'The browser could not reach the bucket. Check the endpoint, and that the bucket’s CORS rule allows this site.'
         : (e as Error).message)
       return false
     }
+    try { await s3.putJson('probe/connect-check.json', { at: Date.now() }) } catch (e) {
+      setError(e instanceof StorageError && e.status === 0
+        ? 'Reading works, but the bucket’s CORS rule blocks uploads from this site. Tell Claude: “uploads are blocked by CORS”, and it will fix the bucket rule.'
+        : `Reading works, but saving was refused: ${(e as Error).message} Check the key has Read and Write access.`)
+      return false
+    }
+    return true
   }
 
   async function signIn() {
