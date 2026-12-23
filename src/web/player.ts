@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { TrackSummary } from '../shared/dto'
 import { backend } from './backend'
+import { announceFront, announcePlaying, connectCopies, type Handover } from './copies'
 import { fetchAhead, forget, holdFetching, instantUrl, markInUse, type AudioSource } from './instant'
 import { getGallery } from './store'
 
@@ -25,6 +26,9 @@ let sourceGeneration = 0
 let operationGeneration = 0
 let lastPosition = 0
 let pendingSeek: number | null = null
+let startedAt = 0
+/** A kept file starts within milliseconds; after this long something is wrong with it. */
+const LOCAL_START_MS = 3000
 
 let state: PlayerState = {
   trackId: null, revisionId: null, title: '', desiredPlaying: false, actual: 'idle', duration: NaN, queueIds: [], cursor: -1,
@@ -34,6 +38,8 @@ const listeners = new Set<() => void>()
 function set(p: Partial<PlayerState>) { state = { ...state, ...p }; listeners.forEach((l) => l()) }
 
 export const media = audio
+/** Position to show, also while the element is empty because this copy let go of its audio. */
+export const playhead = () => (audio.hasAttribute('src') ? audio.currentTime : lastPosition)
 // Exposed read-only for automated checks of actual element state.
 ;(window as unknown as { __agAudio?: HTMLAudioElement }).__agAudio = audio
 export const getPlayer = () => state
@@ -78,17 +84,24 @@ export function prepare(top: TrackSummary[]) {
 
 function doPlay() {
   const op = ++operationGeneration
+  startedAt = Date.now()
   set({ desiredPlaying: true, message: null })
+  announcePlaying(startedAt)
   // After hours of pause the signed link has rotated: continue from the same place on the new one.
   if (state.revisionId && !loadedLocal && urlFor(state.revisionId) !== loadedLink) {
     pendingSeek = audio.ended ? 0 : lastPosition
     load(state.revisionId)
   }
+  const local = loadedLocal
+  if (local) setTimeout(() => {
+    if (op !== operationGeneration || loadedLocal !== local || state.actual === 'playing' || audio.currentTime > lastPosition) return
+    void forget([local]); retry() // stream it instead
+  }, LOCAL_START_MS)
   const p = audio.play()
   p.then(() => { if (op === operationGeneration) set({ actual: audio.paused ? state.actual : 'playing' }) }).catch((e: DOMException) => {
     if (op !== operationGeneration) return
     if (e.name === 'NotAllowedError') set({ actual: 'blocked', desiredPlaying: false, message: 'Tap to play' })
-    else if (e.name === 'AbortError') { /* intentional switch */ } else set({ actual: 'error', desiredPlaying: false, message: 'Playback failed. Tap to retry.' })
+    else if (e.name === 'AbortError') { if (audio.paused) set({ actual: 'paused', desiredPlaying: false }) } else set({ actual: 'error', desiredPlaying: false, message: 'Playback failed. Tap to retry.' })
   })
 }
 
@@ -99,7 +112,6 @@ export function playTrack(t: TrackSummary, queueIds: string[]) {
   audio.pause()
   pendingSeek = null
   lastPosition = 0
-  claimPlayback()
   load(t.currentRev)
   set({ trackId: t.id, revisionId: t.currentRev, title: t.title, actual: 'loading', duration: t.durationMs ? t.durationMs / 1000 : NaN,
     queueIds, cursor: queueIds.indexOf(t.id) })
@@ -115,6 +127,29 @@ export function toggle() {
 }
 
 export function pause() { operationGeneration++; set({ desiredPlaying: false }); audio.pause() }
+
+/**
+ * Let go of the audio completely, so nothing is left for the system to resume, but remember the place:
+ * the next play loads it again and continues there.
+ */
+export function release() {
+  if (!state.trackId) return
+  operationGeneration++; sourceGeneration++
+  if (audio.hasAttribute('src')) lastPosition = audio.ended ? 0 : audio.currentTime || lastPosition
+  loadedUrl = 'released'; loadedLink = ''; loadedLocal = null; pendingSeek = null
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+  set({ desiredPlaying: false, actual: 'paused', message: null })
+  clearSession()
+}
+/** Silence and forget: the recording is gone, or this device signed out. */
+export function stop() {
+  if (!state.trackId) return
+  release()
+  lastPosition = 0
+  set({ trackId: null, revisionId: null, title: '', actual: 'idle', duration: NaN, queueIds: [], cursor: -1 })
+}
 
 export function retry() {
   if (!state.revisionId) return
@@ -166,12 +201,6 @@ export function setGenericLockScreen(on: boolean) {
   set({ genericLockScreen: on }); updateSession()
 }
 
-/** Safari: mark this page as a music player, so iOS keeps its place on the lock screen while paused. */
-function claimPlayback() {
-  const s = (navigator as { audioSession?: { type: string } }).audioSession
-  try { if (s && s.type !== 'playback') s.type = 'playback' } catch { /* unsupported */ }
-}
-
 /**
  * Lock screen, headset and car controls. Play and pause deliberately have no handler: the browser
  * then drives the element itself. With a handler, WebKit runs page code instead, and drops the
@@ -196,6 +225,13 @@ function updateSession() {
   } catch { /* MediaSession unavailable */ }
 }
 
+function clearSession() {
+  const ms = navigator.mediaSession
+  if (!ms) return
+  ms.metadata = null
+  for (const a of ['previoustrack', 'nexttrack', 'seekto', 'seekbackward', 'seekforward'] as const) { try { ms.setActionHandler(a, null) } catch { /* unsupported action */ } }
+}
+
 function current(gen: number) { return gen === sourceGeneration && audio.currentSrc === loadedUrl }
 function on(ev: string, fn: () => void) { audio.addEventListener(ev, () => { if (current(sourceGeneration)) fn() }) }
 
@@ -204,9 +240,20 @@ on('loadedmetadata', () => {
   if (pendingSeek != null) { audio.currentTime = Math.min(pendingSeek, audio.duration || pendingSeek); pendingSeek = null }
 })
 // Play and pause may come from the lock screen, a headset, a phone call or another app.
-on('play', () => { if (!audio.paused) set({ desiredPlaying: true }) })
+on('play', () => {
+  if (audio.paused || state.desiredPlaying) return
+  startedAt = Date.now()
+  set({ desiredPlaying: true })
+  announcePlaying(startedAt)
+})
 on('playing', () => { set({ desiredPlaying: true, actual: 'playing', message: null }); updateSession() })
-on('pause', () => { if (audio.paused && !audio.ended) set({ desiredPlaying: false, actual: 'paused' }) })
+on('pause', () => {
+  if (!audio.paused || audio.ended) return
+  set({ desiredPlaying: false, actual: 'paused' })
+  // Out of sight, another app may have taken the sound. iOS would start this page again when that app
+  // stops, on top of whatever comes next; pausing once more during the interruption cancels that.
+  if (document.visibilityState === 'hidden') audio.pause()
+})
 on('waiting', () => { if (state.desiredPlaying) set({ actual: 'waiting' }) })
 on('seeking', () => set({ actual: 'seeking' }))
 on('seeked', () => set({ actual: audio.paused ? 'paused' : 'playing' }))
@@ -214,8 +261,38 @@ on('timeupdate', () => { lastPosition = audio.currentTime })
 on('ended', () => { set({ actual: 'ended', desiredPlaying: false }); if (!advance(1)) set({ message: null }) })
 let lastRecovery = -Infinity
 on('error', () => {
-  if (loadedLocal) { void forget([loadedLocal]); retry(); return } // unreadable local file: stream it instead
+  const local = loadedLocal
+  if (local) void forget([local]) // unreadable local file: stream it instead
+  // Nobody asked for sound (the system dropped a paused file): stay silent and load afresh on the next play.
+  if (!state.desiredPlaying) { release(); return }
+  if (local) { retry(); return }
   // A connection that died while paused surfaces on resume: reopen it once before saying anything.
-  if (state.desiredPlaying && navigator.onLine && performance.now() - lastRecovery > 30_000) { lastRecovery = performance.now(); retry(); return }
+  if (navigator.onLine && performance.now() - lastRecovery > 30_000) { lastRecovery = performance.now(); retry(); return }
   set({ actual: 'error', desiredPlaying: false, message: navigator.onLine ? 'This recording could not be loaded. Tap to retry.' : 'Offline. Tap to retry when connected.' })
+})
+
+connectCopies({
+  startedAt: () => startedAt,
+  isPlaying: () => state.trackId !== null && (state.desiredPlaying || (audio.hasAttribute('src') && !audio.paused)),
+  release: () => {
+    const { trackId, revisionId, title, duration, queueIds } = state
+    release()
+    return trackId && revisionId ? { trackId, revisionId, title, duration, queueIds, position: lastPosition } : null
+  },
+  adopt: (h: Handover) => {
+    lastPosition = h.position
+    set({ trackId: h.trackId, revisionId: h.revisionId, title: h.title, duration: h.duration, queueIds: h.queueIds,
+      cursor: h.queueIds.indexOf(h.trackId), actual: 'paused', desiredPlaying: false, message: null })
+  },
+})
+/** This copy is in front of the listener: on phones, take over from any copy that plays unseen. */
+export function comeToFront() { if (coarse && document.visibilityState === 'visible' && !state.desiredPlaying) announceFront() }
+
+// Closing the page ends its audio. Locking the phone or switching apps does not fire pagehide.
+window.addEventListener('pagehide', release)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || !state.trackId) return
+  // Events can be lost while the page was frozen: show what the element really does.
+  if (audio.paused && state.desiredPlaying && state.actual !== 'loading') set({ desiredPlaying: false, actual: 'paused' })
+  else if (!audio.paused && !state.desiredPlaying) set({ desiredPlaying: true, actual: 'playing' })
 })

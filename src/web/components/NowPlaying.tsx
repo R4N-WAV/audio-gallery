@@ -32,6 +32,8 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
   /** The slide the scroller last came to rest on, or is being moved to by us. */
   const rest = useRef(-1)
   const touching = useRef(false)
+  /** Swipes since the last rest: each may move one recording. Zero for wheel and keyboard scrolling. */
+  const swipes = useRef(0)
   const timer = useRef(0)
 
   const moveTo = useCallback((i: number, smooth: boolean) => {
@@ -45,7 +47,11 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
   const settle = useCallback(() => {
     const el = scrollRef.current
     if (!el || touching.current || !el.clientHeight) return
-    const i = Math.max(0, Math.min(slides.length - 1, Math.round(el.scrollTop / el.clientHeight)))
+    const seen = Math.max(0, Math.min(slides.length - 1, Math.round(el.scrollTop / el.clientHeight)))
+    const reach = swipes.current || Infinity
+    const i = Math.max(rest.current - reach, Math.min(rest.current + reach, seen))
+    swipes.current = 0
+    if (i !== seen) { el.scrollTo({ top: i * el.clientHeight, behavior: 'smooth' }) }
     if (i !== rest.current) {
       rest.current = i
       const t = slides[i]
@@ -108,7 +114,7 @@ export function NowPlaying({ zone, onClose }: { zone: string; onClose: () => voi
         if (t) playTrack(t, slides.map((x) => x.id))
       }}>
       <div ref={scrollRef} className="np-scroll" onScroll={armSettle}
-        onTouchStart={() => { touching.current = true }}
+        onTouchStart={() => { touching.current = true; swipes.current++ }}
         onTouchEnd={(e) => { touching.current = e.touches.length > 0; armSettle() }}
         onTouchCancel={() => { touching.current = false; armSettle() }}>
         {slides.map((t, i) => {

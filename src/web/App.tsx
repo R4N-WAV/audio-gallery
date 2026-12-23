@@ -10,7 +10,7 @@ import { ConnectScreen } from './components/ConnectScreen'
 import { DevicesSheet } from './components/DevicesSheet'
 import { DeleteSheet } from './components/DeleteSheet'
 import { addFiles, setAnnouncer } from './upload/controller'
-import { pause, playTrack, prepare, toggle, usePlayer } from './player'
+import { comeToFront, pause, playTrack, stop, prepare, toggle, usePlayer } from './player'
 import { useOptical, pressLight, schedule } from './optics'
 import { Toolbar } from './components/Toolbar'
 import { TrackRow } from './components/TrackRow'
@@ -148,6 +148,18 @@ export function App() {
     return () => { window.removeEventListener('keydown', reset); window.removeEventListener('dragover', prevent); window.removeEventListener('drop', prevent) }
   }, [])
 
+  // A recording that was deleted (here or on another device), or a signed-out browser, must fall silent.
+  useEffect(() => {
+    if (player.trackId && (g.load === 'connect' || (g.load === 'ready' && !g.byId.has(player.trackId)))) stop()
+  }, [g.load, g.byId, player.trackId])
+  useEffect(() => {
+    if (g.load !== 'ready') return
+    comeToFront()
+    document.addEventListener('visibilitychange', comeToFront)
+    window.addEventListener('pageshow', comeToFront)
+    return () => { document.removeEventListener('visibilitychange', comeToFront); window.removeEventListener('pageshow', comeToFront) }
+  }, [g.load])
+
   // Until the password sign-in is published, this browser is the only way in. Checked again whenever a sheet closes.
   const [noSignIn, setNoSignIn] = useState(false)
   useEffect(() => {
@@ -273,7 +285,7 @@ export function App() {
         }} />
       )}
       {sheet?.kind === 'devices' && (
-        <DevicesSheet setPassword={sheet.setPassword} onClose={closeSheet} onDisconnect={() => { (backend() as B2Backend).disconnect(); setSheet(null); resetEtag(); retryNow() }} />
+        <DevicesSheet setPassword={sheet.setPassword} onClose={closeSheet} onDisconnect={() => { stop(); (backend() as B2Backend).disconnect(); setSheet(null); resetEtag(); retryNow() }} />
       )}
       {sheet?.kind === 'filters' && (
         <FilterSheet filters={filters} onChange={setFilters} onClose={closeSheet} resultCount={results.length} formats={formats.length ? formats : ['wav']}

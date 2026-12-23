@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatDuration } from '../../shared/time'
-import { media, seek, usePlayer } from '../player'
+import { media, playhead, seek, usePlayer } from '../player'
 
 /** Elapsed time, seek slider and duration of the current recording. */
 export function SeekBar({ title }: { title: string }) {
@@ -18,10 +18,10 @@ export function SeekBar({ title }: { title: string }) {
       if (!dragging.current && rangeRef.current) {
         const d = Number.isFinite(media.duration) ? media.duration : p.duration
         rangeRef.current.max = String(Number.isFinite(d) ? d : 0)
-        rangeRef.current.value = String(media.currentTime)
-        const text = `${formatDuration(media.currentTime * 1000)} of ${formatDuration(Number.isFinite(d) ? d * 1000 : null)}`
+        rangeRef.current.value = String(playhead())
+        const text = `${formatDuration(playhead() * 1000)} of ${formatDuration(Number.isFinite(d) ? d * 1000 : null)}`
         rangeRef.current.setAttribute('aria-valuetext', text)
-        if (elapsedRef.current) elapsedRef.current.textContent = formatDuration(media.currentTime * 1000)
+        if (elapsedRef.current) elapsedRef.current.textContent = formatDuration(playhead() * 1000)
       }
       if (!media.paused && document.visibilityState === 'visible') raf = requestAnimationFrame(tick)
     }

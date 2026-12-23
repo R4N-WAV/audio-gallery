@@ -125,6 +125,21 @@ test('scrolling plays the next and the previous file, one at a time', async () =
   await expect.poll(async () => (await audio(p)).paused).toBe(false)
 })
 
+test('one swipe moves one file, even when the browser overshoots', async () => {
+  await expect(viewer(p).locator('.np-slide.is-active .np-title')).toHaveText('Swipe A')
+  await p.locator('.np-scroll').evaluate((el) => {
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true }))
+    el.scrollTo({ top: el.clientHeight * 2, behavior: 'instant' })
+    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true }))
+  })
+  await expect.poll(() => inView(p)).toBe('Swipe B')
+  await expect(viewer(p).locator('.np-slide.is-active .np-title')).toHaveText('Swipe B')
+  await p.waitForTimeout(500)
+  await drag(p, 0.6)
+  await expect(viewer(p).locator('.np-slide.is-active .np-title')).toHaveText('Swipe A')
+  await expect.poll(async () => (await audio(p)).paused).toBe(false)
+})
+
 test('a tap in the middle pauses with an opaque pause sign; scrolling on plays again', async () => {
   await p.touchscreen.tap(393 / 2, 330)
   await expect.poll(async () => (await audio(p)).paused).toBe(true)
